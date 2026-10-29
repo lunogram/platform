@@ -196,7 +196,10 @@
             "title": "Review",
             "description": "Review your campaign before sending."
         },
-        "channel_unsupported": "This channel type is not yet supported."
+        "channel_unsupported": "This channel type is not yet supported.",
+        "duplicate_failed": "Couldn't duplicate the campaign",
+        "archive_failed": "Couldn't archive the campaign",
+        "unarchive_failed": "Couldn't unarchive the campaign"
     },
     "channel_list": "Channels",
     "channels": {
@@ -1188,5 +1191,6 @@
     "user_journeys_load_failed": "Couldn't load journeys.",
     "user_organizations_load_failed": "Couldn't load organizations.",
     "user_subscriptions_load_failed": "Couldn't load subscriptions.",
-    "users_load_failed": "Couldn't load users."
+    "users_load_failed": "Couldn't load users.",
+    "campaigns_load_failed": "Couldn't load campaigns."
 }
