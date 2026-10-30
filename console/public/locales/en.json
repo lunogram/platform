@@ -1198,5 +1198,7 @@
     "campaigns_load_failed": "Couldn't load campaigns.",
     "search_table": {
         "load_failed": "Couldn't load results."
-    }
+    },
+    "scheduled_load_failed": "Couldn't load scheduled items.",
+    "scheduled_schemas_load_failed": "Couldn't load schedule names."
 }
