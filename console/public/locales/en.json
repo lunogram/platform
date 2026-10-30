@@ -1155,5 +1155,18 @@
     "journeys_load_failed": "Couldn't load journeys.",
     "journey_events_load_failed": "Couldn't load events.",
     "journey_lists_load_failed": "Couldn't load lists.",
-    "journey_users_load_failed": "Couldn't load users."
+    "journey_users_load_failed": "Couldn't load users.",
+    "devices_load_failed": "Couldn't load devices.",
+    "email_update_error": "Couldn't update the email",
+    "phone_update_error": "Couldn't update the phone",
+    "subscription_update_failed": "Couldn't change the subscription",
+    "unsubscribe_all_failed": "Couldn't unsubscribe the user",
+    "user_create_failed": "Couldn't create the user",
+    "user_delete_failed": "Couldn't delete the user",
+    "user_events_load_failed": "Couldn't load events.",
+    "user_import_failed": "Couldn't import the users",
+    "user_journeys_load_failed": "Couldn't load journeys.",
+    "user_organizations_load_failed": "Couldn't load organizations.",
+    "user_subscriptions_load_failed": "Couldn't load subscriptions.",
+    "users_load_failed": "Couldn't load users."
 }
