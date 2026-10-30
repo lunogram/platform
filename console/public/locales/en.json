@@ -1195,5 +1195,8 @@
     "user_organizations_load_failed": "Couldn't load organizations.",
     "user_subscriptions_load_failed": "Couldn't load subscriptions.",
     "users_load_failed": "Couldn't load users.",
-    "campaigns_load_failed": "Couldn't load campaigns."
+    "campaigns_load_failed": "Couldn't load campaigns.",
+    "search_table": {
+        "load_failed": "Couldn't load results."
+    }
 }
