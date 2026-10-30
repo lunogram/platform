@@ -1143,5 +1143,17 @@
     "broadcast_recipients_load_failed": "Couldn't load recipients.",
     "broadcasts_load_failed": "Couldn't load broadcasts.",
     "broadcast_campaigns_load_failed": "Couldn't load campaigns.",
-    "broadcast_lists_load_failed": "Couldn't load lists."
+    "broadcast_lists_load_failed": "Couldn't load lists.",
+    "journey_create_failed": "Couldn't create the journey",
+    "journey_save_failed": "Couldn't save the journey",
+    "journey_duplicate_failed": "Couldn't duplicate the journey",
+    "journey_archive_failed": "Couldn't archive the journey",
+    "journey_unarchive_failed": "Couldn't unarchive the journey",
+    "journey_save_steps_failed": "Couldn't save the journey",
+    "journey_publish_failed": "Couldn't publish the journey",
+    "journey_actions_load_failed": "Couldn't load actions.",
+    "journeys_load_failed": "Couldn't load journeys.",
+    "journey_events_load_failed": "Couldn't load events.",
+    "journey_lists_load_failed": "Couldn't load lists.",
+    "journey_users_load_failed": "Couldn't load users."
 }
