@@ -1213,5 +1213,10 @@
     "sender_identity_selected_load_failed": "Couldn't load the selected sender",
     "inbox_load_failed": "Couldn't load inbox messages.",
     "workspace_lists_load_failed": "Couldn't load your projects. Retry",
-    "action_preview_load_failed": "Couldn't load the preview."
+    "action_preview_load_failed": "Couldn't load the preview.",
+    "integration_archive_failed": "Couldn't archive the integration",
+    "integration_save_failed": "Failed to save integration",
+    "push_providers_load_failed": "Couldn't load push providers.",
+    "push_provider_save_failed": "Failed to save push provider",
+    "push_provider_remove_failed": "Failed to remove push provider"
 }
