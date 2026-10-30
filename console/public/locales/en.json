@@ -251,7 +251,8 @@
             }
         },
         "load_failed": "Couldn't load locales.",
-        "create_failed": "Couldn't add the language"
+        "create_failed": "Couldn't create the locale",
+        "delete_failed": "Couldn't delete the locale"
     },
     "provider": {
         "select": {
@@ -1212,6 +1213,5 @@
     "sender_identity_selected_load_failed": "Couldn't load the selected sender",
     "inbox_load_failed": "Couldn't load inbox messages.",
     "workspace_lists_load_failed": "Couldn't load your projects. Retry",
-    "user_import_failed": "Couldn't import the users.",
     "action_preview_load_failed": "Couldn't load the preview."
 }
