@@ -410,7 +410,27 @@ func (c *CLILoginController) PollCLILogin(w http.ResponseWriter, r *http.Request
 		httpjson.Write(w, http.StatusOK, oapi.CLILoginPoll{Status: oapi.CLILoginPending})
 		return
 	}
-	httpjson.Write(w, http.StatusOK, oapi.CLILoginPoll{Status: oapi.CLILoginApproved, Key: key})
+	c.deliverKey(w, r, key, methodID)
+}
+
+// deliverKey writes the approved login's key, and withdraws it when the tool
+// is known not to receive it: it hung up during the minting, or the write
+// failed. The login is finished either way, so a key nobody can collect must
+// not stay usable.
+func (c *CLILoginController) deliverKey(w http.ResponseWriter, r *http.Request, key *oapi.CLILoginKey, methodID uuid.UUID) {
+	encoded, err := json.Marshal(oapi.CLILoginPoll{Status: oapi.CLILoginApproved, Key: key})
+	if err == nil {
+		err = r.Context().Err()
+	}
+	if err == nil {
+		w.Header().Set(httpjson.ContentType, httpjson.ApplicationJSON)
+		w.WriteHeader(http.StatusOK)
+		_, err = w.Write(encoded)
+	}
+	if err != nil {
+		c.logger.Warn("command-line login key not delivered, withdrawing it", zap.Error(err))
+		c.revokeKey(context.WithoutCancel(r.Context()), key.ProjectId, methodID)
+	}
 }
 
 func (c *CLILoginController) GetCLILogin(w http.ResponseWriter, r *http.Request, userCode oapi.CLILoginUserCode) {

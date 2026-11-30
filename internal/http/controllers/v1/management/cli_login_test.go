@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/lunogram/platform/internal/http/controllers/v1/management/oapi"
 	"github.com/lunogram/platform/internal/rbac"
 	"github.com/lunogram/platform/internal/rbac/access"
+	"github.com/lunogram/platform/internal/store"
 	"github.com/lunogram/platform/internal/store/management"
 	teststore "github.com/lunogram/platform/internal/store/test"
 	goredis "github.com/redis/go-redis/v9"
@@ -232,6 +234,24 @@ func TestCLILoginClaimBelongsToItsPoll(t *testing.T) {
 	assert.True(t, done)
 	status, _ := e.poll(t, started.DeviceToken)
 	assert.Equal(t, http.StatusNotFound, status, "finished: nothing left to collect")
+}
+
+// failingWriter is a connection that broke before the answer got out.
+type failingWriter struct{ *httptest.ResponseRecorder }
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("connection reset by peer") }
+
+func TestCLILoginWithdrawsAKeyThatCouldNotBeDelivered(t *testing.T) {
+	t.Parallel()
+	e := newCLILoginEnv(t, "admin", true)
+	started := e.start(t)
+	require.Equal(t, http.StatusNoContent, e.approve(t, e.admin, started.UserCode, e.projectID))
+
+	e.controller.PollCLILogin(failingWriter{httptest.NewRecorder()}, httptest.NewRequest("POST", "/api/auth/cli/token", mustJSON(t, oapi.CLILoginPollRequest{DeviceToken: started.DeviceToken})))
+
+	methods, total, err := e.state.ListAuthMethods(t.Context(), e.projectID, store.Pagination{Limit: 10})
+	require.NoError(t, err)
+	assert.Zero(t, total, "a key nobody received must not stay usable: %+v", methods)
 }
 
 func TestCLILoginDeclined(t *testing.T) {
