@@ -1,6 +1,10 @@
 package journeys
 
 import (
+	"database/sql"
+	"errors"
+	"time"
+
 	"github.com/google/uuid"
 	"github.com/lunogram/platform/internal/http/controllers/v1/management/oapi"
 	"github.com/lunogram/platform/internal/node/metrics"
@@ -76,7 +80,7 @@ func selectGateBranch(ctx HandlerContext, step journey.JourneyVersionStep, confi
 		return nil, err
 	}
 
-	match, err := evaluateGateRules(ctx, resolved, state)
+	match, err := evaluateGateRules(ctx, resolved, step, state)
 	if err != nil {
 		ctx.logger.Warn("gate: evaluation error", zap.String("step_id", step.ExternalID), zap.Error(err))
 		return nil, err
@@ -101,61 +105,75 @@ func selectGateBranch(ctx HandlerContext, step journey.JourneyVersionStep, confi
 	return nil, nil
 }
 
-// evaluateGateRules splits the rule set into local rules (evaluated in-memory)
-// and historical rules (evaluated via SQL), then combines the results using the
-// root operator (AND/OR).
-func evaluateGateRules(ctx HandlerContext, rs rules.RuleSet, state journey.JourneyUserState) (_ bool, err error) {
-	local := rs.Local()
-	historical := rs.Historical()
+// evaluateGateRules splits the rule set into local rules (evaluated in-memory),
+// step visit rules (counted against the journey state) and historical rules
+// (evaluated via SQL), then combines the results using the root operator
+// (AND/OR). Partitions are evaluated cheapest first so a decided AND/OR
+// short-circuits before the database is queried.
+func evaluateGateRules(ctx HandlerContext, rs rules.RuleSet, step journey.JourneyVersionStep, state journey.JourneyUserState) (bool, error) {
+	partitions := []struct {
+		name     string
+		ruleSet  *rules.RuleSet
+		evaluate func(rules.RuleSet) (bool, error)
+	}{
+		{
+			name:    "local",
+			ruleSet: rs.Local(),
+			evaluate: func(set rules.RuleSet) (bool, error) {
+				return evaluateLocalRules(set, ctx.Data)
+			},
+		},
+		{
+			name:    "step_visits",
+			ruleSet: rs.StepVisits(),
+			evaluate: func(set rules.RuleSet) (bool, error) {
+				return evaluateStepVisitRules(ctx, set, step, state)
+			},
+		},
+		{
+			name:    "historical",
+			ruleSet: rs.Historical(),
+			evaluate: func(set rules.RuleSet) (bool, error) {
+				return evaluateHistoricalRules(ctx, set, state)
+			},
+		},
+	}
 
-	ctx.logger.Debug("gate: split result",
-		zap.Bool("has_local_rules", local != nil),
-		zap.Bool("has_historical_rules", historical != nil),
-		zap.Int("total_children", len(rs.Children)),
-	)
+	match := true
+	decided := false
 
-	var localMatch, historicalMatch bool
+	for _, partition := range partitions {
+		if partition.ruleSet == nil {
+			continue
+		}
 
-	if local != nil {
-		localMatch, err = evaluateLocalRules(*local, ctx.Data)
+		result, err := partition.evaluate(*partition.ruleSet)
 		if err != nil {
 			return false, err
 		}
-		ctx.logger.Debug("gate: local evaluation", zap.Bool("match", localMatch))
-	}
 
-	// When only local rules exist we can return early.
-	if local != nil && historical == nil {
-		return localMatch, nil
-	}
+		ctx.logger.Debug("gate: partition evaluation",
+			zap.String("partition", partition.name),
+			zap.Bool("match", result),
+		)
 
-	// Short-circuit: skip the database query when the local result already
-	// determines the outcome.
-	if local != nil {
-		if rs.Operator == rules.OperatorAnd && !localMatch {
-			return false, nil
+		if !decided {
+			match, decided = result, true
+		} else if rs.Operator == rules.OperatorOr {
+			match = match || result
+		} else {
+			match = match && result
 		}
-		if rs.Operator == rules.OperatorOr && localMatch {
-			return true, nil
+
+		if rs.Operator == rules.OperatorOr && match {
+			break
+		}
+		if rs.Operator != rules.OperatorOr && !match {
+			break
 		}
 	}
 
-	historicalMatch, err = evaluateHistoricalRules(ctx, *historical, state)
-	if err != nil {
-		return false, err
-	}
-	ctx.logger.Debug("gate: historical evaluation", zap.Bool("match", historicalMatch))
-
-	// When only historical rules exist we can return early.
-	if local == nil {
-		return historicalMatch, nil
-	}
-
-	if rs.Operator == rules.OperatorOr {
-		return localMatch || historicalMatch, nil
-	}
-
-	return localMatch && historicalMatch, nil
+	return match, nil
 }
 
 // evaluateLocalRules evaluates local rules in-memory against the journey's
@@ -166,13 +184,34 @@ func evaluateLocalRules(rs rules.RuleSet, data map[string]any) (bool, error) {
 
 // evaluateHistoricalRules evaluates historical rules via SQL query.
 func evaluateHistoricalRules(ctx HandlerContext, rs rules.RuleSet, state journey.JourneyUserState) (bool, error) {
+	start := time.Now()
+
 	builder := query.NewQueryBuilder(ctx.ProjectID, &ctx.UserID).WithSinceTimestamp(state.EnteredAt)
 	q, err := builder.Query(rs)
 	if err != nil {
+		metrics.ObserveDatasetQuery(metrics.QueryGateHistorical, ctx.ProjectID, time.Since(start), 0, err)
 		return false, err
 	}
 
 	var match uuid.UUID
 	err = ctx.DB.GetContext(ctx, &match, q.SQL, q.Args...)
-	return err == nil, nil
+
+	matched := err == nil
+	rows := 0
+	if matched {
+		rows = 1
+	}
+
+	// The caller still cannot tell a miss from a failure -- both read as "did
+	// not match", which is left as it was rather than changed underneath a
+	// journey hot path -- so this series is the only place an outage here
+	// becomes visible. Only a real failure counts: a miss arrives as
+	// sql.ErrNoRows and is what the query is asking about.
+	failure := err
+	if errors.Is(err, sql.ErrNoRows) {
+		failure = nil
+	}
+	metrics.ObserveDatasetQuery(metrics.QueryGateHistorical, ctx.ProjectID, time.Since(start), rows, failure)
+
+	return matched, nil
 }

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/caarlos0/env/v10"
 	"github.com/cloudproud/graceful"
 	"github.com/lunogram/platform/internal/actions"
 	"github.com/lunogram/platform/internal/cluster"
@@ -18,6 +17,7 @@ import (
 	v1 "github.com/lunogram/platform/internal/http/controllers/v1"
 	"github.com/lunogram/platform/internal/integrations"
 	"github.com/lunogram/platform/internal/jwks"
+	"github.com/lunogram/platform/internal/node/metrics"
 	"github.com/lunogram/platform/internal/providers"
 	"github.com/lunogram/platform/internal/pubsub"
 	"github.com/lunogram/platform/internal/pubsub/consumer"
@@ -57,8 +57,7 @@ func run() error {
 	}
 	defer logger.Sync() //nolint:errcheck
 
-	conf := config.Node{}
-	err = env.Parse(&conf)
+	conf, err := config.Load()
 	if err != nil {
 		return err
 	}
@@ -184,6 +183,10 @@ func run() error {
 		return fmt.Errorf("failed to backfill rbac resource tuples: %w", err)
 	}
 
+	if err := access.BackfillProjectRoleTuples(ctx, logger, rbacEngine, db.Management); err != nil {
+		return fmt.Errorf("failed to backfill rbac project role tuples: %w", err)
+	}
+
 	logger.Info("starting http server")
 
 	jwksL2 := iredis.NewCache[json.RawMessage](rclient, conf.Redis.KeyPrefix+"jwks:", conf.JWKSCache.TTL, logger)
@@ -199,6 +202,10 @@ func run() error {
 
 	logger.Info("serving http server")
 	go server.Serve(ctx, conf.HTTPAddress)
+
+	if conf.MetricsAddress != "" {
+		go metrics.Serve(ctx, logger, conf.MetricsAddress)
+	}
 
 	logger.Info("service up and running!")
 	ctx.AwaitKillSignal()

@@ -12,11 +12,11 @@ import (
 )
 
 type S3Config struct {
-	Bucket    string `env:"BUCKET"`
-	Region    string `env:"REGION"`
-	Endpoint  string `env:"ENDPOINT"`
-	AccessKey string `env:"ACCESS_KEY"`
-	SecretKey string `env:"SECRET_KEY"`
+	Bucket    string `env:"BUCKET" yaml:"bucket"`
+	Region    string `env:"REGION" yaml:"region"`
+	Endpoint  string `env:"ENDPOINT" yaml:"endpoint"`
+	AccessKey string `env:"ACCESS_KEY" yaml:"access_key"`
+	SecretKey string `env:"SECRET_KEY" yaml:"secret_key"`
 }
 
 func NewS3Storage(bucket S3Config) (*S3Storage, error) {
@@ -58,11 +58,15 @@ type S3Storage struct {
 	bucket string
 }
 
-func (s *S3Storage) Write(ctx context.Context, key string, reader io.Reader) error {
+func (s *S3Storage) Write(ctx context.Context, key string, reader io.Reader, contentType string) error {
 	input := &s3.PutObjectInput{
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(key),
 		Body:   reader,
+	}
+
+	if contentType != "" {
+		input.ContentType = aws.String(contentType)
 	}
 
 	_, err := s.client.PutObject(ctx, input)

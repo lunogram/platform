@@ -2,6 +2,7 @@ package rbac
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -171,6 +172,52 @@ func (e *Engine) Check(ctx context.Context, user, relation, object string) (bool
 	return resp.Allowed, nil
 }
 
+// HasTuple reports whether the exact relationship tuple is stored. Unlike
+// [Engine.Check] it does not resolve through the authorization model, so a
+// relation an admin only inherits (an organization "owner" tuple satisfies a
+// "member" check, see [Model]) does not count as present. Use it to reason
+// about what was actually written; use [Engine.Check] for access decisions.
+func (e *Engine) HasTuple(ctx context.Context, user, relation, object string) (bool, error) {
+	resp, err := e.server.Read(ctx, &openfgav1.ReadRequest{
+		StoreId: e.storeID,
+		TupleKey: &openfgav1.ReadRequestTupleKey{
+			User:     user,
+			Relation: relation,
+			Object:   object,
+		},
+		PageSize:    wrapperspb.Int32(1),
+		Consistency: openfgav1.ConsistencyPreference_HIGHER_CONSISTENCY,
+	})
+	if err != nil {
+		return false, fmt.Errorf("openfga read failed: %w", err)
+	}
+	return len(resp.GetTuples()) > 0, nil
+}
+
+// ProjectRole returns the highest-ranked project role the user holds in the
+// project, or "" when they hold none. It asks the authorization model rather
+// than the database, so it answers for any subject that can hold a project role
+// — an admin, an API key, or an access policy — and it accounts for roles held
+// by inheritance as well as by direct grant.
+//
+// A subject whose only grants are a custom permission set written straight onto
+// resource objects holds no project role and resolves to "". That is the
+// correct answer: such a policy carries specific permissions, not a rank, and
+// therefore sits below every real role in a least-privilege comparison.
+func (e *Engine) ProjectRole(ctx context.Context, user string, projectID uuid.UUID) (string, error) {
+	object := ProjectScope(projectID)
+	for _, role := range projectRolesByRank() {
+		holds, err := e.Check(ctx, user, role, object)
+		if err != nil {
+			return "", err
+		}
+		if holds {
+			return role, nil
+		}
+	}
+	return "", nil
+}
+
 // WriteTuple adds a single relationship tuple.
 func (e *Engine) WriteTuple(ctx context.Context, user, relation, object string) error {
 	_, err := e.server.Write(ctx, &openfgav1.WriteRequest{
@@ -203,8 +250,7 @@ func (e *Engine) WriteTupleIfAbsent(ctx context.Context, user, relation, object 
 		},
 	})
 	if err != nil {
-		// OpenFGA reports a duplicate write as write_failed_due_to_invalid_input.
-		if status.Code(err) == codes.Code(openfgav1.ErrorCode_write_failed_due_to_invalid_input) {
+		if isDuplicateWrite(err) {
 			return nil
 		}
 		return fmt.Errorf("openfga write failed: %w", err)
@@ -229,8 +275,35 @@ func (e *Engine) DeleteTuple(ctx context.Context, user, relation, object string)
 	return nil
 }
 
+// DeleteTupleIfPresent removes a tuple, treating "the tuple does not exist" as
+// success so revocation is idempotent. Revoking access must never fail because
+// the grant was already gone: the caller's intent — that this access must not
+// exist — is satisfied either way, and erroring would strand the rest of a
+// revocation cascade. Any other failure is returned.
+func (e *Engine) DeleteTupleIfPresent(ctx context.Context, user, relation, object string) error {
+	err := e.DeleteTuple(ctx, user, relation, object)
+	if err == nil {
+		return nil
+	}
+	// OpenFGA reports deleting an absent tuple as write_failed_due_to_invalid_input.
+	if status.Code(errors.Unwrap(err)) == codes.Code(openfgav1.ErrorCode_write_failed_due_to_invalid_input) {
+		return nil
+	}
+	return err
+}
+
 // WriteTuples writes multiple relationship tuples in a single request.
 func (e *Engine) WriteTuples(ctx context.Context, tuples []Tuple) error {
+	if err := e.writeTuples(ctx, tuples); err != nil {
+		return fmt.Errorf("openfga batch write failed: %w", err)
+	}
+	return nil
+}
+
+// writeTuples performs the batch write and returns the driver error unwrapped,
+// so callers can classify it (see [Engine.WriteTuplesIfAbsent]) rather than
+// pattern-matching a wrapped message.
+func (e *Engine) writeTuples(ctx context.Context, tuples []Tuple) error {
 	if len(tuples) == 0 {
 		return nil
 	}
@@ -243,29 +316,48 @@ func (e *Engine) WriteTuples(ctx context.Context, tuples []Tuple) error {
 		AuthorizationModelId: e.modelID,
 		Writes:               &openfgav1.WriteRequestWrites{TupleKeys: keys},
 	})
-	if err != nil {
+	return err
+}
+
+// WriteTuplesIfAbsent writes tuples, treating an already-existing tuple as
+// success so the grant is idempotent.
+//
+// Presence is decided by the write itself, never by asking Check first. Check
+// resolves through the model's relation graph, so a tuple can look "present"
+// because some other relation implies it -- an organization owner already
+// resolves as a project admin -- and the direct tuple would then never get
+// written. Asking the write means only an actually identical tuple counts as
+// already present.
+//
+// The batch is attempted first, keeping OpenFGA's all-or-nothing write for the
+// common case; a batch rejected for containing a duplicate is retried per tuple,
+// which is the only way to write the rest while tolerating the duplicate. Any
+// other failure is returned, so a real problem is never swallowed.
+func (e *Engine) WriteTuplesIfAbsent(ctx context.Context, tuples []Tuple) error {
+	if len(tuples) == 0 {
+		return nil
+	}
+
+	err := e.writeTuples(ctx, tuples)
+	if err == nil {
+		return nil
+	}
+	if !isDuplicateWrite(err) {
 		return fmt.Errorf("openfga batch write failed: %w", err)
+	}
+
+	for _, t := range tuples {
+		if err := e.WriteTupleIfAbsent(ctx, t.User, t.Relation, t.Object); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// WriteTuplesIfMissing writes only the tuples that are not already present,
-// making the grant idempotent. OpenFGA rejects writing a tuple that already
-// exists, so re-running a provisioning step (e.g. reconciling access for an
-// already-accepted invite) would otherwise fail. Each tuple is checked with a
-// direct relation lookup before being written; only the absent ones are sent.
-func (e *Engine) WriteTuplesIfMissing(ctx context.Context, tuples []Tuple) error {
-	var missing []Tuple
-	for _, t := range tuples {
-		exists, err := e.Check(ctx, t.User, t.Relation, t.Object)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			missing = append(missing, t)
-		}
-	}
-	return e.WriteTuples(ctx, missing)
+// isDuplicateWrite reports whether a write was rejected for containing a tuple
+// that already exists. OpenFGA reports it as write_failed_due_to_invalid_input.
+func isDuplicateWrite(err error) bool {
+	return status.Code(err) == codes.Code(openfgav1.ErrorCode_write_failed_due_to_invalid_input)
 }
 
 // DeleteTuples removes multiple relationship tuples in a single request.
@@ -281,6 +373,37 @@ func (e *Engine) DeleteTuples(ctx context.Context, tuples []Tuple) error {
 		StoreId:              e.storeID,
 		AuthorizationModelId: e.modelID,
 		Deletes:              &openfgav1.WriteRequestDeletes{TupleKeys: keys},
+	})
+	if err != nil {
+		return fmt.Errorf("openfga batch delete failed: %w", err)
+	}
+	return nil
+}
+
+// DeleteTuplesIfPresent removes tuples, treating an already-absent tuple as
+// success so the revocation is idempotent. It is the delete-side counterpart of
+// [Engine.WriteTuplesIfAbsent], and reconciling a role an admin never held has
+// to be a no-op rather than a failure.
+//
+// The tolerance comes from OpenFGA's own on_missing="ignore" option, so only the
+// exact not-present condition is absorbed, per tuple, inside the datastore
+// write. Every other delete failure still surfaces instead of being mistaken for
+// a revocation that already happened.
+func (e *Engine) DeleteTuplesIfPresent(ctx context.Context, tuples []Tuple) error {
+	if len(tuples) == 0 {
+		return nil
+	}
+	keys := make([]*openfgav1.TupleKeyWithoutCondition, len(tuples))
+	for i, t := range tuples {
+		keys[i] = &openfgav1.TupleKeyWithoutCondition{User: t.User, Relation: t.Relation, Object: t.Object}
+	}
+	_, err := e.server.Write(ctx, &openfgav1.WriteRequest{
+		StoreId:              e.storeID,
+		AuthorizationModelId: e.modelID,
+		Deletes: &openfgav1.WriteRequestDeletes{
+			TupleKeys: keys,
+			OnMissing: "ignore",
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("openfga batch delete failed: %w", err)

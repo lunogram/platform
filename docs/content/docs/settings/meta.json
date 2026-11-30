@@ -1,4 +1,12 @@
 {
   "title": "Settings",
-  "pages": ["access", "subscriptions"]
+  "pages": [
+    "configuration",
+    "sign-in",
+    "members",
+    "access",
+    "subscriptions",
+    "mail",
+    "webhooks"
+  ]
 }

@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Collect Workflow Telemetry
-        uses: catchpoint/workflow-telemetry-action@f974e0c5942f8f37973c4cc395704165fbe629ba # v2
+        uses: step-security/workflow-telemetry-action@dbe3c1c09393511e90d52c6f49096984d1b7fe3b # v2.0.0
         with:
           comment_on_pr: false
       - uses: actions/checkout@v5
@@ -35,10 +35,22 @@ jobs:
         run: make lint
 
   tests:
-    runs-on: ubuntu-latest
+    name: tests (${{ matrix.edition }})
+    # Pinned: on the Ubuntu 26 ubuntu-latest image the test step gets SIGTERMed
+    # (exit 143) mid-run.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edition: oss
+            tags: ""
+          - edition: enterprise
+            tags: enterprise
     steps:
       - name: Collect Workflow Telemetry
-        uses: catchpoint/workflow-telemetry-action@f974e0c5942f8f37973c4cc395704165fbe629ba # v2
+        uses: step-security/workflow-telemetry-action@dbe3c1c09393511e90d52c6f49096984d1b7fe3b # v2.0.0
         with:
           comment_on_pr: false
       - uses: actions/checkout@v5
@@ -67,7 +79,7 @@ jobs:
           path: bin
           key: ${{ runner.os }}-bin-${{ hashFiles('**/go.sum') }}
       - name: Run tests
-        run: make test
+        run: make test TAGS=${{ matrix.tags }}
 
   build:
     runs-on: ubuntu-latest

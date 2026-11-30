@@ -22,7 +22,7 @@ paths:
                 items:
                   type: string
                   description: Authentication driver identifier
-                example: ["basic", "clerk"]
+                example: ["password", "clerk"]
         default:
           $ref: "#/components/responses/Error"
 
@@ -53,6 +53,47 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /api/auth/logout:
+    post:
+      summary: End the current console session
+      description: >-
+        Revokes the caller's console session server-side and clears the session
+        cookies. The session is revoked rather than merely forgotten, so a copy
+        of the token cannot keep authenticating.
+      operationId: logout
+      tags:
+        - Auth
+      security:
+        - HttpBearerAuth: []
+      responses:
+        "204":
+          description: Session ended
+        default:
+          $ref: "#/components/responses/Error"
+
+  /api/auth/refresh:
+    post:
+      summary: Extend the current console session
+      description: >-
+        Extends the idle window of the caller's own session and reissues the
+        session cookie. Answers 401 when the session is gone (revoked or
+        expired), and 403 when it is alive but cannot be extended -- an
+        impersonated session is recorded non-refreshable by construction.
+      operationId: refreshSession
+      tags:
+        - Auth
+      security:
+        - HttpBearerAuth: []
+      responses:
+        "200":
+          description: Session refreshed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionRefresh"
+        default:
+          $ref: "#/components/responses/Error"
+
   /api/auth/{driver}/webhook:
     post:
       summary: Auth provider webhook
@@ -71,6 +112,132 @@ paths:
       responses:
         "200":
           description: Webhook processed successfully
+        default:
+          $ref: "#/components/responses/Error"
+
+  /api/auth/register:
+    post:
+      summary: Register with an email address and password
+      description: >-
+        Creates an account for an email address and sends a message confirming
+        the address.
+
+
+        The response is 204 and identical whether or not the address already has
+        an account, whether or not registration is open to it, and whether or
+        not any mail could be sent. Anything else would let the endpoint be used
+        to test which addresses hold accounts here. When the address is already
+        registered, the person who owns it is told so by email, which is the one
+        channel that reaches only them.
+
+
+        Whether registration is open at all is deployment configuration
+        (AUTH_BASIC_REGISTRATION): open, invite-only, or disabled. A disabled
+        deployment answers 404, which is a property of the deployment and not of
+        the submitted address.
+      operationId: registerWithPassword
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "204":
+          description: Registration accepted
+        default:
+          $ref: "#/components/responses/Error"
+
+  /api/auth/verify:
+    post:
+      summary: Confirm an email address
+      description: >-
+        Redeems a single-use verification token and marks the address confirmed.
+        An unconfirmed account can still sign in; confirming it is what allows
+        the address to be linked to another identity provider later.
+      operationId: verifyEmail
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionTokenRequest"
+      responses:
+        "204":
+          description: Address confirmed
+        default:
+          $ref: "#/components/responses/Error"
+
+  /api/auth/password/reset:
+    post:
+      summary: Request a password reset
+      description: >-
+        Sends a single-use reset link to the address, if it has an account with
+        a password. The response is 204 regardless, so the endpoint cannot be
+        used to discover which addresses hold accounts.
+      operationId: requestPasswordReset
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordResetRequest"
+      responses:
+        "204":
+          description: Request accepted
+        default:
+          $ref: "#/components/responses/Error"
+
+  /api/auth/password/reset/confirm:
+    post:
+      summary: Complete a password reset
+      description: >-
+        Redeems a single-use reset token and sets a new password. Every existing
+        session of that account is revoked: a reset is the remedy for a
+        compromised account, so it has to end whatever sessions the attacker
+        holds.
+      operationId: confirmPasswordReset
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordResetConfirmRequest"
+      responses:
+        "204":
+          description: Password changed
+        default:
+          $ref: "#/components/responses/Error"
+
+  /api/admin/profile/password:
+    post:
+      summary: Change your own password
+      description: >-
+        Sets a new password for the authenticated admin. The current password is
+        required, so a borrowed session cannot lock its owner out. Every OTHER
+        session of the account is revoked and the caller's own is kept.
+      operationId: changePassword
+      tags:
+        - Auth
+      security:
+        - HttpBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "204":
+          description: Password changed
         default:
           $ref: "#/components/responses/Error"
 
@@ -2356,9 +2523,13 @@ paths:
           description: The user ID
         - name: status
           in: query
+          description: >-
+            Filters by read state, or by delivery outcome when set to failed. Selecting failed
+            returns messages that were terminally settled without being delivered, such as a
+            recipient suppressed by an opt-out, regardless of their read state.
           schema:
             type: string
-            enum: [unread, read, archived]
+            enum: [unread, read, archived, failed]
         - name: tags
           in: query
           schema:
@@ -3358,9 +3529,13 @@ paths:
           description: The organization ID
         - name: status
           in: query
+          description: >-
+            Filters by read state, or by delivery outcome when set to failed. Selecting failed
+            returns messages that were terminally settled without being delivered, such as a
+            recipient suppressed by an opt-out, regardless of their read state.
           schema:
             type: string
-            enum: [unread, read, archived]
+            enum: [unread, read, archived, failed]
         - name: tags
           in: query
           schema:
@@ -4833,6 +5008,30 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /api/admin/auth/key:
+    get:
+      summary: Get the calling API key
+      description: |
+        Returns the identity of the API key that authenticated the request: the
+        project and organization it is scoped to, and its role. A key learns
+        nothing beyond the project it already has access to, so an integration
+        holding only a key can discover which project to address. Only API keys
+        may call this endpoint; any other caller is refused.
+      operationId: getCurrentAPIKey
+      tags:
+        - Auth Methods
+      security:
+        - HttpBearerAuth: []
+      responses:
+        "200":
+          description: The calling API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentAPIKey"
+        default:
+          $ref: "#/components/responses/Error"
+
   /api/admin/projects/{projectID}/auth-methods:
     get:
       summary: List auth methods
@@ -6188,6 +6387,14 @@ paths:
                         sent_at:
                           type: string
                           format: date-time
+                        failure_reason:
+                          type: string
+                          nullable: true
+                          description: >-
+                            Why the recipient was not reached, set only when state is failed.
+                            Distinguishes a suppressed recipient (recipient_opted_out) from a
+                            genuine delivery failure such as invalid_recipient. Left
+                            unconstrained for the same reason as InboxMessage.failure_reason.
                         full_name:
                           type: string
                         email:
@@ -6275,6 +6482,93 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /api/auth/oidc/providers:
+    get:
+      summary: List the deployment's single sign-on providers
+      description: >-
+        The providers the login page may offer, in the order the operator
+        declared them. These are the deployment's own providers; there is no
+        other tenant whose existence could leak, so this needs no credential.
+      operationId: listOIDCProviders
+      tags:
+        - Auth
+      responses:
+        "200":
+          description: The configured providers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OIDCProvider"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /api/auth/oidc/{provider}/start:
+    get:
+      summary: Begin a single sign-on login
+      description: >-
+        Redirects the browser to the named identity provider, having stored the
+        state, the PKCE code verifier and the nonce server-side under a short
+        lifetime, and having set a binding cookie that ties the request to this
+        browser. The redirect_uri handed to the provider is derived from the
+        deployment's public URL and the provider's id, and is never taken from a
+        request parameter.
+      operationId: startOIDCLogin
+      tags:
+        - Auth
+      parameters:
+        - $ref: "#/components/parameters/OIDCProviderID"
+        - name: r
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Where the console should land once the session exists. Reduced to a same-site path.
+      responses:
+        "302":
+          description: Redirect to the identity provider
+        default:
+          $ref: "#/components/responses/Error"
+
+  /api/auth/oidc/{provider}/callback:
+    get:
+      summary: Complete a single sign-on login
+      description: >-
+        Redeems the authorization response. The state is single-use and deleted
+        as it is read, it must have been issued for this provider, the binding
+        cookie must match the one the login was started with, the code is
+        exchanged with the stored PKCE verifier, and the ID token is proved
+        against the provider's published keys, its issuer, its audience, its
+        expiry and the stored nonce. The browser is then redirected into the
+        console, with or without a session.
+      operationId: completeOIDCLogin
+      tags:
+        - Auth
+      parameters:
+        - $ref: "#/components/parameters/OIDCProviderID"
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect into the console
+        default:
+          $ref: "#/components/responses/Error"
+
+
 components:
   parameters:
     Limit:
@@ -6317,6 +6611,14 @@ components:
         type: boolean
         default: false
       description: When true, return only archived (soft-deleted) items instead of active ones
+
+    OIDCProviderID:
+      name: provider
+      in: path
+      required: true
+      schema:
+        type: string
+      description: The single sign-on provider
 
   responses:
     Error:
@@ -7964,9 +8266,6 @@ components:
           type: string
           format: uuid
           example: "7c1e3c5a-2b4d-4e8f-9a1b-3c5d7e9f1a2b"
-        external_id:
-          type: string
-          example: "user_2abc123def"
         email:
           type: string
           format: email
@@ -8609,6 +8908,19 @@ components:
           type: string
           format: date-time
           nullable: true
+        failed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the message was permanently settled as failed. Mutually exclusive with sent_at.
+        failure_reason:
+          type: string
+          nullable: true
+          description: >-
+            Why the message will never be delivered, set alongside failed_at. Carries one of the
+            canonical reasons recipient_opted_out, invalid_recipient, sender_unregistered,
+            rate_limited or unknown. Left unconstrained so a newly classified reason does not
+            require a breaking schema change; treat an unrecognised value as unknown.
         created_at:
           type: string
           format: date-time
@@ -9505,6 +9817,31 @@ components:
           type: string
           format: date-time
 
+    CurrentAPIKey:
+      type: object
+      description: The API key that authenticated the request.
+      required:
+        - id
+        - name
+        - project_id
+        - organization_id
+        - role
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: "Production key"
+        project_id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/ProjectRole"
+
     CreateAuthMethod:
       type: object
       required:
@@ -9741,13 +10078,83 @@ components:
         email:
           type: string
           format: email
-          description: Email address (required for basic auth)
+          description: Email address (required for the basic and password drivers)
           example: "admin@example.com"
           x-go-type: string
         password:
           type: string
-          description: Password (required for basic auth)
-          example: "password123"
+          description: Password (required for the basic and password drivers)
+          example: "an entirely ordinary passphrase"
+
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          description: The email address the account is created for
+          example: "admin@example.com"
+          x-go-type: string
+        password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The password for the new account
+          example: "an entirely ordinary passphrase"
+        first_name:
+          type: string
+          maxLength: 255
+          description: Optional given name for the new account
+        last_name:
+          type: string
+          maxLength: 255
+          description: Optional family name for the new account
+
+    ActionTokenRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: The single-use token from the emailed link
+
+    PasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          description: The address to send a reset link to
+          example: "admin@example.com"
+          x-go-type: string
+
+    PasswordResetConfirmRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+          description: The single-use token from the emailed link
+        password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The new password
+
+    ChangePasswordRequest:
+      type: object
+      required: [current_password, password]
+      properties:
+        current_password:
+          type: string
+          description: The password currently on the account
+        password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The new password
 
     EmailTemplate:
       type: object
@@ -10192,6 +10599,10 @@ components:
           type: integer
           description: Number of messages actually delivered so far
           example: 0
+        failed:
+          type: integer
+          description: Number of messages that terminally will not be delivered, such as a suppressed recipient or a permanent provider rejection
+          example: 0
         error:
           type: string
           description: Error message if the broadcast failed
@@ -10247,6 +10658,17 @@ components:
           type: boolean
           description: Whether this is the admin's currently active organization
           example: true
+
+    SessionRefresh:
+      type: object
+      required:
+        - expires_at
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+          description: When the refreshed session expires if it is not used again
+          example: "2025-11-19T14:18:42.960Z"
 
     SetActiveOrganization:
       type: object
@@ -10333,6 +10755,19 @@ components:
           type: string
           format: date-time
           example: "2025-12-31T23:59:59Z"
+
+    OIDCProvider:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: Names the provider in its login URLs
+        name:
+          type: string
+          description: What the login page calls it
 
   securitySchemes:
     HttpBearerAuth:

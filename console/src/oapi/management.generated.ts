@@ -44,6 +44,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the current console session
+         * @description Revokes the caller's console session server-side and clears the session cookies. The session is revoked rather than merely forgotten, so a copy of the token cannot keep authenticating.
+         */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extend the current console session
+         * @description Extends the idle window of the caller's own session and reissues the session cookie. Answers 401 when the session is gone (revoked or expired), and 403 when it is alive but cannot be extended -- an impersonated session is recorded non-refreshable by construction.
+         */
+        post: operations["refreshSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/{driver}/webhook": {
         parameters: {
             query?: never;
@@ -58,6 +98,110 @@ export interface paths {
          * @description Webhook endpoint for external auth providers (e.g., Clerk user sync)
          */
         post: operations["authWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register with an email address and password
+         * @description Creates an account for an email address and sends a message confirming the address.
+         *
+         *     The response is 204 and identical whether or not the address already has an account, whether or not registration is open to it, and whether or not any mail could be sent. Anything else would let the endpoint be used to test which addresses hold accounts here. When the address is already registered, the person who owns it is told so by email, which is the one channel that reaches only them.
+         *
+         *     Whether registration is open at all is deployment configuration (AUTH_BASIC_REGISTRATION): open, invite-only, or disabled. A disabled deployment answers 404, which is a property of the deployment and not of the submitted address.
+         */
+        post: operations["registerWithPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm an email address
+         * @description Redeems a single-use verification token and marks the address confirmed. An unconfirmed account can still sign in; confirming it is what allows the address to be linked to another identity provider later.
+         */
+        post: operations["verifyEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/password/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request a password reset
+         * @description Sends a single-use reset link to the address, if it has an account with a password. The response is 204 regardless, so the endpoint cannot be used to discover which addresses hold accounts.
+         */
+        post: operations["requestPasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/password/reset/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete a password reset
+         * @description Redeems a single-use reset token and sets a new password. Every existing session of that account is revoked: a reset is the remedy for a compromised account, so it has to end whatever sessions the attacker holds.
+         */
+        post: operations["confirmPasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/profile/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change your own password
+         * @description Sets a new password for the authenticated admin. The current password is required, so a borrowed session cannot lock its owner out. Every OTHER session of the account is revoked and the caller's own is kept.
+         */
+        post: operations["changePassword"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1986,6 +2130,30 @@ export interface paths {
         patch: operations["updateProjectAdmin"];
         trace?: never;
     };
+    "/api/admin/auth/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the calling API key
+         * @description Returns the identity of the API key that authenticated the request: the
+         *     project and organization it is scoped to, and its role. A key learns
+         *     nothing beyond the project it already has access to, so an integration
+         *     holding only a key can discover which project to address. Only API keys
+         *     may call this endpoint; any other caller is refused.
+         */
+        get: operations["getCurrentAPIKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/projects/{projectID}/auth-methods": {
         parameters: {
             query?: never;
@@ -2540,6 +2708,66 @@ export interface paths {
          * @description Triggers sending of a pending broadcast
          */
         post: operations["sendBroadcast"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/oidc/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the deployment's single sign-on providers
+         * @description The providers the login page may offer, in the order the operator declared them. These are the deployment's own providers; there is no other tenant whose existence could leak, so this needs no credential.
+         */
+        get: operations["listOIDCProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/oidc/{provider}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Begin a single sign-on login
+         * @description Redirects the browser to the named identity provider, having stored the state, the PKCE code verifier and the nonce server-side under a short lifetime, and having set a binding cookie that ties the request to this browser. The redirect_uri handed to the provider is derived from the deployment's public URL and the provider's id, and is never taken from a request parameter.
+         */
+        get: operations["startOIDCLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/oidc/{provider}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Complete a single sign-on login
+         * @description Redeems the authorization response. The state is single-use and deleted as it is read, it must have been issued for this provider, the binding cookie must match the one the login was started with, the code is exchanged with the stored PKCE verifier, and the ID token is proved against the provider's published keys, its issuer, its audience, its expiry and the stored nonce. The browser is then redirected into the console, with or without a session.
+         */
+        get: operations["completeOIDCLogin"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3563,8 +3791,6 @@ export interface components {
              * @example 7c1e3c5a-2b4d-4e8f-9a1b-3c5d7e9f1a2b
              */
             organization_id: string;
-            /** @example user_2abc123def */
-            external_id?: string;
             /**
              * Format: email
              * @example admin@example.com
@@ -4019,6 +4245,13 @@ export interface components {
             archived_at?: string | null;
             /** Format: date-time */
             sent_at?: string | null;
+            /**
+             * Format: date-time
+             * @description When the message was permanently settled as failed. Mutually exclusive with sent_at.
+             */
+            failed_at?: string | null;
+            /** @description Why the message will never be delivered, set alongside failed_at. Carries one of the canonical reasons recipient_opted_out, invalid_recipient, sender_unregistered, rate_limited or unknown. Left unconstrained so a newly classified reason does not require a breaking schema change; treat an unrecognised value as unknown. */
+            failure_reason?: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -4663,6 +4896,18 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description The API key that authenticated the request. */
+        CurrentAPIKey: {
+            /** Format: uuid */
+            id: string;
+            /** @example Production key */
+            name: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            organization_id: string;
+            role: components["schemas"]["ProjectRole"];
+        };
         CreateAuthMethod: {
             type: components["schemas"]["AuthMethodType"];
             name: string;
@@ -4819,15 +5064,56 @@ export interface components {
         AuthCallbackRequest: {
             /**
              * Format: email
-             * @description Email address (required for basic auth)
+             * @description Email address (required for the basic and password drivers)
              * @example admin@example.com
              */
             email?: string;
             /**
-             * @description Password (required for basic auth)
-             * @example password123
+             * @description Password (required for the basic and password drivers)
+             * @example an entirely ordinary passphrase
              */
             password?: string;
+        };
+        RegisterRequest: {
+            /**
+             * Format: email
+             * @description The email address the account is created for
+             * @example admin@example.com
+             */
+            email: string;
+            /**
+             * @description The password for the new account
+             * @example an entirely ordinary passphrase
+             */
+            password: string;
+            /** @description Optional given name for the new account */
+            first_name?: string;
+            /** @description Optional family name for the new account */
+            last_name?: string;
+        };
+        ActionTokenRequest: {
+            /** @description The single-use token from the emailed link */
+            token: string;
+        };
+        PasswordResetRequest: {
+            /**
+             * Format: email
+             * @description The address to send a reset link to
+             * @example admin@example.com
+             */
+            email: string;
+        };
+        PasswordResetConfirmRequest: {
+            /** @description The single-use token from the emailed link */
+            token: string;
+            /** @description The new password */
+            password: string;
+        };
+        ChangePasswordRequest: {
+            /** @description The password currently on the account */
+            current_password: string;
+            /** @description The new password */
+            password: string;
         };
         EmailTemplate: {
             /**
@@ -5215,6 +5501,11 @@ export interface components {
              * @example 0
              */
             sent?: number;
+            /**
+             * @description Number of messages that terminally will not be delivered, such as a suppressed recipient or a permanent provider rejection
+             * @example 0
+             */
+            failed?: number;
             /** @description Error message if the broadcast failed */
             error?: string;
             /**
@@ -5261,6 +5552,14 @@ export interface components {
              * @example true
              */
             is_active: boolean;
+        };
+        SessionRefresh: {
+            /**
+             * Format: date-time
+             * @description When the refreshed session expires if it is not used again
+             * @example 2025-11-19T14:18:42.960Z
+             */
+            expires_at: string;
         };
         SetActiveOrganization: {
             /**
@@ -5345,6 +5644,12 @@ export interface components {
              * @example 2025-12-31T23:59:59Z
              */
             created_at?: string;
+        };
+        OIDCProvider: {
+            /** @description Names the provider in its login URLs */
+            id: string;
+            /** @description What the login page calls it */
+            name: string;
         };
     };
     responses: {
@@ -5521,6 +5826,8 @@ export interface components {
         Search: string;
         /** @description When true, return only archived (soft-deleted) items instead of active ones */
         IncludeDeleted: boolean;
+        /** @description The single sign-on provider */
+        OIDCProviderID: string;
     };
     requestBodies: never;
     headers: never;
@@ -5575,6 +5882,46 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    refreshSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session refreshed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionRefresh"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     authWebhook: {
         parameters: {
             query?: never;
@@ -5589,6 +5936,121 @@ export interface operations {
         responses: {
             /** @description Webhook processed successfully */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    registerWithPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description Registration accepted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    verifyEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Address confirmed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    requestPasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetRequest"];
+            };
+        };
+        responses: {
+            /** @description Request accepted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    confirmPasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Password changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    changePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Password changed */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7433,7 +7895,8 @@ export interface operations {
     getUserInboxMessages: {
         parameters: {
             query?: {
-                status?: "unread" | "read" | "archived";
+                /** @description Filters by read state, or by delivery outcome when set to failed. Selecting failed returns messages that were terminally settled without being delivered, such as a recipient suppressed by an opt-out, regardless of their read state. */
+                status?: "unread" | "read" | "archived" | "failed";
                 /** @description Comma-separated tag filter. All listed tags must be present. */
                 tags?: string;
                 message_source?: string;
@@ -8197,7 +8660,8 @@ export interface operations {
     getOrganizationInboxMessages: {
         parameters: {
             query?: {
-                status?: "unread" | "read" | "archived";
+                /** @description Filters by read state, or by delivery outcome when set to failed. Selecting failed returns messages that were terminally settled without being delivered, such as a recipient suppressed by an opt-out, regardless of their read state. */
+                status?: "unread" | "read" | "archived" | "failed";
                 /** @description Comma-separated tag filter. All listed tags must be present. */
                 tags?: string;
                 message_source?: string;
@@ -9348,6 +9812,27 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getCurrentAPIKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The calling API key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentAPIKey"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listAuthMethods: {
         parameters: {
             query?: {
@@ -10390,6 +10875,8 @@ export interface operations {
                             state?: string;
                             /** Format: date-time */
                             sent_at?: string;
+                            /** @description Why the recipient was not reached, set only when state is failed. Distinguishes a suppressed recipient (recipient_opted_out) from a genuine delivery failure such as invalid_recipient. Left unconstrained for the same reason as InboxMessage.failure_reason. */
+                            failure_reason?: string | null;
                             full_name?: string;
                             email?: string;
                             phone?: string;
@@ -10451,6 +10938,78 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Broadcast"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listOIDCProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The configured providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCProvider"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startOIDCLogin: {
+        parameters: {
+            query?: {
+                /** @description Where the console should land once the session exists. Reduced to a same-site path. */
+                r?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The single sign-on provider */
+                provider: components["parameters"]["OIDCProviderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the identity provider */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    completeOIDCLogin: {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+                error?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The single sign-on provider */
+                provider: components["parameters"]["OIDCProviderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect into the console */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

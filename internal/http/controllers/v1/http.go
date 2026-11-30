@@ -41,8 +41,9 @@ import (
 var staticFiles embed.FS
 
 // NewServer constructs a unified HTTP server combining both management and client
-// API endpoints. Management endpoints use JWT+API Key auth, while client endpoints
-// use API Key only authentication.
+// API endpoints. Management endpoints authenticate with a Lunogram console
+// session or an API key; client endpoints use API keys, client sessions, or a
+// trusted issuer.
 func NewServer(ctx graceful.Context, logger *zap.Logger, cfg config.Node, db *store.Connections, storageDriver storage.Storage, jet jetstream.JetStream, pub pubsub.Publisher, req pubsub.Caller, registry *providers.Registry, actionRegistry *actions.Registry, rbacEngine *rbac.Engine, limiter *ratelimit.Limiter, jwksCache *jwks.Cache, rdb *goredis.Client) (*http.Server, error) {
 	mgmtStores := management.NewState(db.Management, management.WithRedis(rdb, cfg.Redis.KeyPrefix))
 	usersStore := subjects.NewState(db.Subjects, logger)
@@ -61,13 +62,32 @@ func NewServer(ctx graceful.Context, logger *zap.Logger, cfg config.Node, db *st
 	// Create URL resolver for public document URLs
 	urlResolver := storage.NewURLResolver(cfg.Storage.BaseURL)
 
+	// Console session signer (ES256). Its key is separate from the client
+	// session signer's, so a console token and a client token are separated by
+	// cryptography rather than by claim shape.
+	consoleSigner, err := auth.NewConsoleSigner(cfg.Auth.Console)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build console session signer: %w", err)
+	}
+	if cfg.Auth.Configured() && consoleSigner == nil {
+		// Fail hard rather than generating a key: an ephemeral key logs every
+		// admin out on restart and breaks a multi-replica deployment silently,
+		// since replicas cannot verify each other's tokens.
+		return nil, auth.ErrConsoleSigningKeyMissing
+	}
+
 	// Create management controller
-	mgmtController, err := managementv1.NewController(logger, db.Management, db.Subjects, db.Journey, cfg, storageDriver, urlResolver, pub, req, jet, registry, actionRegistry, rbacEngine, rdb)
+	mgmtController, err := managementv1.NewController(logger, db.Management, db.Subjects, db.Journey, cfg, storageDriver, urlResolver, pub, req, jet, registry, actionRegistry, rbacEngine, rdb, jwksCache, consoleSigner, limiter)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create management controller: %w", err)
 	}
 
-	// Session signer (ES256). Nil when no signing key is configured, which
+	// Queued mail is drained on shutdown rather than dropped: a verification
+	// link that was accepted and then thrown away by a deploy is a person who
+	// never hears back.
+	ctx.Closer(mgmtController.Close)
+
+	// Client session signer (ES256). Nil when no signing key is configured, which
 	// disables session minting and verification.
 	sessionSigner, err := auth.NewSessionSigner(cfg.Auth.SessionSigningKey, cfg.Auth.SessionIssuer)
 	if err != nil {
@@ -86,7 +106,15 @@ func NewServer(ctx graceful.Context, logger *zap.Logger, cfg config.Node, db *st
 	// Serve unified API documentation with both specs
 	router.Use(apiDocsMiddleware())
 
-	// Mount management routes with JWT+API Key auth
+	// The admin-session handler is built once: the OpenAPI validator
+	// authenticates the management surface with it, and the enterprise proxy
+	// routes below reuse it through [auth.Require].
+	adminSession := auth.WithAdminSession(mgmtStores, consoleSigner, cfg.PublicBaseURL(), logger)
+
+	// Mount management routes with console-session + API-key auth. The legacy
+	// upgrade runs OUTSIDE the OpenAPI validator because it needs the
+	// ResponseWriter to set the console cookie, which the AuthenticationFunc
+	// signature does not provide.
 	mgmtoapi.HandlerWithOptions(mgmtController, mgmtoapi.ChiServerOptions{
 		BaseRouter: router,
 		// The generated wrapper applies these middlewares by wrapping forward
@@ -99,10 +127,19 @@ func NewServer(ctx graceful.Context, logger *zap.Logger, cfg config.Node, db *st
 			http.RateLimit(limiter, cfg.RateLimit.PerMinute, time.Minute, cfg.RateLimit.TrustedProxyHops, mgmtoapi.WriteProblem),
 			mgmtoapi.Validator(mgmtSpec, openapi3filter.Options{
 				AuthenticationFunc: auth.Middleware(
-					auth.WithJWT(cfg.Auth, mgmtStores),
+					adminSession,
 					auth.WithKey(mgmtStores, auth.SurfaceManagement),
 				),
 			}),
+			// Listed last so it is the OUTERMOST middleware and runs FIRST: a
+			// legacy cookie has to become a console session before the validator
+			// authenticates the request.
+			mgmtoapi.MiddlewareFunc(auth.UpgradeLegacySession(
+				mgmtController.AuthController.LegacyVerifier(),
+				mgmtController.AuthController.Exchanger(),
+				consoleSigner,
+				logger,
+			)),
 		},
 	})
 
@@ -154,7 +191,15 @@ func NewServer(ctx graceful.Context, logger *zap.Logger, cfg config.Node, db *st
 	// Mount enterprise proxy routes (backoffice, courier).
 	// In OSS builds this is a no-op; in enterprise builds it registers
 	// reverse proxy handlers based on PROXY_*_URL environment variables.
-	MountProxyRoutes(logger, router, cfg.Enterprise)
+	//
+	// Both upstreams are reached from the browser by the enterprise console —
+	// the AI builder and custom sending domains — which authenticates with the
+	// admin session cookie, so an admin session is the only credential accepted
+	// here. The machine-to-machine traffic those services handle (the
+	// project-created webhook and provider sends) addresses them directly over
+	// the cluster network and never passes through this proxy, so requiring a
+	// session does not touch message delivery.
+	MountProxyRoutes(logger, router, cfg.Enterprise, auth.Require(mgmtoapi.WriteProblem, adminSession))
 
 	// Serve console (admin UI) as fallback
 	consoleHandler, err := console.Handler(console.Config{

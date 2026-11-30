@@ -9,7 +9,7 @@ import (
 )
 
 type LocalConfig struct {
-	Directory string `env:"UPLOAD_DIRECTORY" envDefault:"./uploads/documents"`
+	Directory string `env:"UPLOAD_DIRECTORY" yaml:"directory"`
 }
 
 func NewLocalStorage(cnf LocalConfig) (*LocalStorage, error) {
@@ -26,7 +26,7 @@ type LocalStorage struct {
 	directory string
 }
 
-func (l *LocalStorage) Write(ctx context.Context, key string, reader io.Reader) error {
+func (l *LocalStorage) Write(ctx context.Context, key string, reader io.Reader, contentType string) error {
 	filePath := filepath.Join(l.directory, key)
 
 	file, err := os.Create(filePath)
