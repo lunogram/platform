@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/extism/go-pdk"
 	"github.com/lunogram/platform/modules/twilio/provider"
@@ -249,7 +248,6 @@ func WebhookHandler() int32 {
 				EventName:      eventName,
 				MessageID:      payload.MessageSid,
 				InboxMessageID: inboxMessageID,
-				Timestamp:      time.Now().UTC().Format(time.RFC3339),
 				Data:           data,
 			},
 		},

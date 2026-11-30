@@ -73,7 +73,9 @@ Other AhaSend events, such as suppression, domain, and contact events, are ackno
 
 To enable webhooks:
 
-1. Copy the webhook URL shown for the AhaSend integration in Lunogram
+1. Build the webhook URL for the integration: `<public URL>/webhooks/<project ID>/providers/<provider ID>`
+   - `<public URL>` is your deployment's [`public_url`](/settings/configuration)
+   - `<project ID>` and `<provider ID>` are the IDs in the console address while you edit the AhaSend integration: `/projects/<project ID>/integrations/provider/<provider ID>`
 2. In AhaSend, open **Webhooks**, click **Add Webhook**, and enter the URL
 3. Select the message events you want to track
 4. (Recommended) Copy the **Webhook Secret** from the webhook's details page into the integration's **Webhook Secret** field so Lunogram can verify that incoming requests originate from AhaSend
