@@ -23,11 +23,12 @@ import {
 
 type CLILogin = components["schemas"]["CLILogin"]
 type Project = components["schemas"]["Project"]
+type Organization = components["schemas"]["AdminOrganization"]
 
 type PageState =
     | { status: "enter" }
     | { status: "loading" }
-    | { status: "ready"; login: CLILogin; projects: Project[] }
+    | { status: "ready"; login: CLILogin; projects: Project[]; organizations: Organization[] }
     | { status: "approved"; projectName: string }
     | { status: "declined" }
     | { status: "gone" }
@@ -97,7 +98,7 @@ export default function CliLogin() {
     )
     const [typed, setTyped] = useState("")
     const [projectId, setProjectId] = useState("")
-    const [deciding, setDeciding] = useState<"approve" | "decline" | null>(null)
+    const [deciding, setDeciding] = useState<"approve" | "decline" | "switch" | null>(null)
 
     // The code the latest load is for. A slower load for a code the URL has
     // since moved away from must not replace what is on screen.
@@ -113,18 +114,28 @@ export default function CliLogin() {
 
         let next: PageState
         try {
-            const [login, projects] = await Promise.all([
+            const [login, projects, organizations] = await Promise.all([
                 oapiClient.GET("/api/admin/cli-logins/{userCode}", {
                     params: { path: { userCode: code } },
                 }),
                 allProjects(),
+                oapiClient.GET("/api/admin/organizations"),
             ])
             if (login.response.status === 404) {
                 next = { status: "gone" }
-            } else if (login.error !== undefined || projects === null) {
+            } else if (
+                login.error !== undefined ||
+                projects === null ||
+                organizations.error !== undefined
+            ) {
                 next = { status: "error" }
             } else {
-                next = { status: "ready", login: login.data, projects }
+                next = {
+                    status: "ready",
+                    login: login.data,
+                    projects,
+                    organizations: organizations.data.results,
+                }
             }
         } catch {
             next = { status: "error" }
@@ -148,6 +159,29 @@ export default function CliLogin() {
         const value = typed.trim()
         if (value) {
             setSearchParams({ code: value })
+        }
+    }
+
+    // The projects listed are the active organization's, so an admin in
+    // several picks the organization first; the code stays, the projects
+    // reload, and a project picked in the other organization is let go of.
+    const switchOrganization = async (organizationId: string) => {
+        setDeciding("switch")
+        try {
+            unwrap(
+                await oapiClient.POST("/api/admin/active-organization", {
+                    body: { organization_id: organizationId },
+                }),
+            )
+            setProjectId("")
+            await load()
+        } catch (err) {
+            toast.error(
+                problemDetail(err) ??
+                    t("cli_login_switch_failed", "Couldn't switch the organization."),
+            )
+        } finally {
+            setDeciding(null)
         }
     }
 
@@ -252,6 +286,30 @@ export default function CliLogin() {
                             {state.login.user_code}
                         </code>
                     </div>
+
+                    {state.organizations.length > 1 && (
+                        <div className="space-y-1.5">
+                            <label className="text-sm font-medium" htmlFor="cli-login-organization">
+                                {t("cli_login_organization", "Organization")}
+                            </label>
+                            <Select
+                                value={state.organizations.find((o) => o.is_active)?.id ?? ""}
+                                onValueChange={switchOrganization}
+                                disabled={deciding !== null}
+                            >
+                                <SelectTrigger id="cli-login-organization">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {state.organizations.map((organization) => (
+                                        <SelectItem key={organization.id} value={organization.id}>
+                                            {organization.name}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    )}
 
                     {state.projects.length === 0 ? (
                         <p className="text-center text-sm text-ink-soft">

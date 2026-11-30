@@ -765,6 +765,8 @@
     "cli_login_gone_description": "Codes expire after ten minutes and work once. Start the login in your terminal again.",
     "cli_login_enter_another": "Enter another code",
     "cli_login_load_failed": "Couldn't load this login.",
+    "cli_login_organization": "Organization",
+    "cli_login_switch_failed": "Couldn't switch the organization.",
     "provider_label": "Provider",
     "provider_locked": "This provider is locked and cannot be deleted",
     "public": "Public",

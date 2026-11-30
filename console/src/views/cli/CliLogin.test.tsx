@@ -27,6 +27,14 @@ const login = {
     expires_at: "2026-11-30T12:00:00Z",
 }
 
+type ProjectPage = { results: { id: string; name: string }[]; total: number }
+type Organization = { id: string; name: string; role: string; is_active: boolean }
+
+const oneProject = (): ProjectPage => ({ results: [{ id: "p1", name: "Acme" }], total: 1 })
+const oneOrganization = (): Organization[] => [
+    { id: "o1", name: "Acme Inc", role: "owner", is_active: true },
+]
+
 function renderPage(url: string) {
     const router = createMemoryRouter([{ path: "/cli", element: <CliLogin /> }], {
         initialEntries: [url],
@@ -34,19 +42,34 @@ function renderPage(url: string) {
     render(<RouterProvider router={router} />)
 }
 
-function mockLoad(loginStatus: number) {
-    vi.mocked(oapiClient.GET).mockImplementation((async (path: string) => {
+function mockLoad({
+    loginStatus = 200,
+    projects = oneProject,
+    organizations = oneOrganization,
+}: {
+    loginStatus?: number
+    projects?: (offset: number) => ProjectPage
+    organizations?: () => Organization[]
+} = {}) {
+    vi.mocked(oapiClient.GET).mockImplementation((async (
+        path: string,
+        init?: { params?: { query?: { offset?: number } } },
+    ) => {
         if (path === "/api/admin/projects") {
             return {
-                data: { results: [{ id: "p1", name: "Acme" }], total: 1 },
+                data: projects(init?.params?.query?.offset ?? 0),
                 response: { status: 200 },
             }
+        }
+        if (path === "/api/admin/organizations") {
+            return { data: { results: organizations() }, response: { status: 200 } }
         }
         return loginStatus === 200
             ? { data: login, response: { status: 200 } }
             : { error: { detail: "gone" }, response: { status: loginStatus } }
     }) as never)
 }
+
 beforeAll(() => {
     // Radix Select uses pointer, scroll and resize APIs that jsdom lacks.
     Element.prototype.hasPointerCapture = () => false
@@ -67,7 +90,7 @@ describe("CLI login page", () => {
     })
 
     it("approves the login for the picked project", async () => {
-        mockLoad(200)
+        mockLoad()
         vi.mocked(oapiClient.POST).mockResolvedValue({ response: { status: 204 } } as never)
         renderPage("/cli?code=BDFG-HJKL")
 
@@ -82,7 +105,7 @@ describe("CLI login page", () => {
     })
 
     it("says so when the approval is refused", async () => {
-        mockLoad(200)
+        mockLoad()
         vi.mocked(oapiClient.POST).mockResolvedValue({
             error: { detail: "you do not have permission" },
             response: { status: 403 },
@@ -96,7 +119,7 @@ describe("CLI login page", () => {
     })
 
     it("declines without granting anything", async () => {
-        mockLoad(200)
+        mockLoad()
         vi.mocked(oapiClient.POST).mockResolvedValue({ response: { status: 204 } } as never)
         renderPage("/cli?code=BDFG-HJKL")
 
@@ -114,21 +137,56 @@ describe("CLI login page", () => {
                 id: `p${from + i}`,
                 name: `Project ${from + i}`,
             }))
-        vi.mocked(oapiClient.GET).mockImplementation((async (
-            path: string,
-            init: { params: { query?: { offset?: number } } },
-        ) => {
-            if (path === "/api/admin/projects") {
-                const offset = init.params.query?.offset ?? 0
-                const results = offset === 0 ? page(0, 100) : page(100, 5)
-                return { data: { results, total: 105 }, response: { status: 200 } }
-            }
-            return { data: login, response: { status: 200 } }
-        }) as never)
+        mockLoad({
+            projects: (offset) => ({
+                results: offset === 0 ? page(0, 100) : page(100, 5),
+                total: 105,
+            }),
+        })
         renderPage("/cli?code=BDFG-HJKL")
 
         await userEvent.click(await screen.findByRole("combobox"))
         expect(await screen.findByRole("option", { name: "Project 104" })).toBeInTheDocument()
+    })
+
+    it("lets an admin in several organizations pick another one's project", async () => {
+        let active = "o1"
+        mockLoad({
+            organizations: () => [
+                { id: "o1", name: "Acme Inc", role: "owner", is_active: active === "o1" },
+                { id: "o2", name: "Globex", role: "admin", is_active: active === "o2" },
+            ],
+            projects: () =>
+                active === "o1"
+                    ? { results: [{ id: "p1", name: "Acme" }], total: 1 }
+                    : { results: [{ id: "p2", name: "Globex Mail" }], total: 1 },
+        })
+        vi.mocked(oapiClient.POST).mockImplementation((async (
+            path: string,
+            init: { body: { organization_id: string } },
+        ) => {
+            if (path === "/api/admin/active-organization") {
+                active = init.body.organization_id
+            }
+            return { response: { status: 204 } }
+        }) as never)
+        renderPage("/cli?code=BDFG-HJKL")
+
+        const organization = await screen.findByRole("combobox", { name: "Organization" })
+        expect(organization).toHaveTextContent("Acme Inc")
+        await userEvent.click(organization)
+        await userEvent.click(await screen.findByRole("option", { name: "Globex" }))
+
+        await waitFor(() =>
+            expect(screen.getByRole("combobox", { name: "Organization" })).toHaveTextContent(
+                "Globex",
+            ),
+        )
+        expect(oapiClient.POST).toHaveBeenCalledWith("/api/admin/active-organization", {
+            body: { organization_id: "o2" },
+        })
+        expect(screen.getByRole("combobox", { name: "Project" })).toHaveTextContent("Globex Mail")
+        expect(screen.getByText("BDFG-HJKL")).toBeInTheDocument()
     })
 
     it("offers a retry when the network fails", async () => {
@@ -139,7 +197,7 @@ describe("CLI login page", () => {
     })
 
     it("tells an expired or used code apart from a failure", async () => {
-        mockLoad(404)
+        mockLoad({ loginStatus: 404 })
         renderPage("/cli?code=BDFG-HJKL")
 
         expect(await screen.findByText("This code is no longer valid")).toBeInTheDocument()
@@ -149,7 +207,7 @@ describe("CLI login page", () => {
         renderPage("/cli")
 
         await userEvent.type(screen.getByRole("textbox", { name: "Code" }), "bdfg-hjkl")
-        mockLoad(200)
+        mockLoad()
         await userEvent.click(screen.getByRole("button", { name: "Continue" }))
 
         expect(await screen.findByText("BDFG-HJKL")).toBeInTheDocument()
