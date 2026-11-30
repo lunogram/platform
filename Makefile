@@ -6,7 +6,7 @@ BUILD_DIR	= $(CURDIR)/build
 
 GOPATH			= $(HOME)/go
 GOBIN			= $(GOPATH)/bin
-GO				?= GOGC=off $(shell which go)
+GO				?= $(shell which go)
 TINYGO			?= $(shell which tinygo)
 NODE			?= $(shell which node)
 PNPM			?= $(shell which pnpm)
