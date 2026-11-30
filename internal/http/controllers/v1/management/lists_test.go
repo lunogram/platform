@@ -44,6 +44,7 @@ func TestListCreation(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
@@ -120,6 +121,7 @@ func TestListLists(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
@@ -230,6 +232,7 @@ func TestGetList(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
@@ -283,6 +286,7 @@ func TestUpdateList(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
@@ -342,6 +346,7 @@ func TestDeleteList(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
@@ -392,6 +397,7 @@ func TestDuplicateList(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
@@ -474,6 +480,7 @@ func TestImportListUsers(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 			ctx := graceful.NewContext(t.Context())
+			t.Cleanup(ctx.Shutdown)
 			cfg := config.Node{
 				Nats: config.Nats{
 					URL: container.RunNATS(t),
@@ -549,6 +556,7 @@ func TestCreateListWithOrganizationEvents(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
@@ -671,6 +679,7 @@ func TestUpdateListWithOrganizationEvents(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
@@ -779,6 +788,7 @@ func TestCreateDynamicListWithRule_IsDraft(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
@@ -847,6 +857,7 @@ func TestUpdateListSavesRuleToDraft(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
@@ -923,6 +934,7 @@ func TestUpdateListPublish(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
@@ -1012,6 +1024,7 @@ func TestPreviewListUsers(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
@@ -1183,6 +1196,7 @@ func TestDuplicatePublishedList_CreatesDraft(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
