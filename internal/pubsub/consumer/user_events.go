@@ -178,6 +178,12 @@ func PublishUserEventJourneyDependencies(ctx context.Context, logger *zap.Logger
 				}
 			}
 
+			// Every offset of a schedule fires the same scheduled.<name> event;
+			// only enter on the offset the entrance picked.
+			if !entrance.MatchesScheduleOffset(event.Data) {
+				continue
+			}
+
 			if rule := entrance.EntranceRule(); rule != nil {
 				data := map[string]any{
 					"data": event.Data,

@@ -127,6 +127,10 @@ func PublishMatchedOrgEntrances(ctx context.Context, logger *zap.Logger, usrs *s
 				}
 			}
 
+			if !entrance.MatchesScheduleOffset(event.Data) {
+				continue
+			}
+
 			if rule := entrance.EntranceRule(); rule != nil {
 				match, err := evaluator.Evaluate(*rule, event.Data)
 				if err != nil {

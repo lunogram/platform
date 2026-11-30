@@ -105,7 +105,9 @@ type EventTrigger struct {
 	UserRule *rules.RuleSet `json:"user_rule,omitempty"`
 }
 
-// ScheduledTrigger enters the user when a schedule offset fires.
+// ScheduledTrigger enters the user when a schedule offset fires. Every offset
+// of a schedule fires the same event (scheduled.<name>); OffsetID picks the one
+// this entrance listens to, see EntranceStepData.MatchesScheduleOffset.
 type ScheduledTrigger struct {
 	Name     string         `json:"name"`
 	OffsetID *uuid.UUID     `json:"offset_id,omitempty"`
@@ -138,6 +140,20 @@ func (e EntranceStepData) EntranceRule() *rules.RuleSet {
 		}
 	}
 	return nil
+}
+
+// MatchesScheduleOffset reports whether the triggering event's data comes from
+// the schedule offset this entrance listens to. The scheduler stamps every
+// fired event with schedule_offset_id. Only scheduled entrances with an
+// offset_id are filtered: anything else, and older scheduled entrances that
+// never picked an offset, match every offset as before.
+func (e EntranceStepData) MatchesScheduleOffset(data map[string]any) bool {
+	if e.Trigger != TriggerScheduled || e.Scheduled == nil || e.Scheduled.OffsetID == nil {
+		return true
+	}
+	fired, _ := data["schedule_offset_id"].(string)
+	id, err := uuid.Parse(fired)
+	return err == nil && id == *e.Scheduled.OffsetID
 }
 
 // MemberRule returns the optional organization-member filter for the active
