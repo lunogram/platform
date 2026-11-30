@@ -86,6 +86,7 @@ import OrganizationDetailEvents from "./organizations/OrganizationDetailEvents"
 import OrganizationDetailInbox from "./organizations/OrganizationDetailInbox"
 import OrganizationDetailMembers from "./organizations/OrganizationDetailMembers"
 import OrganizationDetailScheduled from "./organizations/OrganizationDetailScheduled"
+import CliLogin from "./cli/CliLogin"
 import { Translation } from "react-i18next"
 import type { UUID } from "@/types/common"
 import type { Project } from "../types"
@@ -164,6 +165,10 @@ export const createRouter = ({
                                 element: <OnboardingProject />,
                             },
                         ],
+                    },
+                    {
+                        path: "cli",
+                        element: <CliLogin />,
                     },
                     {
                         path: "projects/:projectId",

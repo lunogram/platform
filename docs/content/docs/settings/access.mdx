@@ -34,6 +34,12 @@ API keys are **private** (`sk_`) and **backend-only**. Your server sends one as 
 The full key is shown **once**, right after creation — copy it then. Afterwards only a short prefix is displayed; the secret is stored hashed and cannot be recovered. If you lose it, delete the key and create a new one.
 </Callout>
 
+### Keys for command-line tools
+
+A command-line tool can ask for a key instead of having one pasted into it. The tool starts a login (`POST /api/auth/cli`), shows a short code and opens the console at `/cli`. There you compare the code, pick a project and approve; the tool then receives an **editor** key for that project, once, and the key appears in the list above under the tool's name, where you can revoke it. Approving needs the same permission as creating a key by hand. An unconfirmed login lapses after ten minutes.
+
+The flow follows the OAuth 2.0 device authorization grant (RFC 8628): the tool polls `POST /api/auth/cli/token` with the device token from the start, no faster than the `interval` it was given, until the login is approved or declined. It needs Redis; a deployment without it answers `404`.
+
 ---
 
 ## Trusted issuers (Bring Your Own IdP)

@@ -76,6 +76,27 @@ func (e BroadcastState) Valid() bool {
 	}
 }
 
+// Defines values for CLILoginPollStatus.
+const (
+	CLILoginApproved CLILoginPollStatus = "approved"
+	CLILoginDeclined CLILoginPollStatus = "declined"
+	CLILoginPending  CLILoginPollStatus = "pending"
+)
+
+// Valid indicates whether the value is a known member of the CLILoginPollStatus enum.
+func (e CLILoginPollStatus) Valid() bool {
+	switch e {
+	case CLILoginApproved:
+		return true
+	case CLILoginDeclined:
+		return true
+	case CLILoginPending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CampaignUserStatus.
 const (
 	CampaignUserStatusAborted   CampaignUserStatus = "aborted"
@@ -957,6 +978,70 @@ type Broadcast struct {
 
 // BroadcastState Current state of the broadcast
 type BroadcastState string
+
+// CLILogin defines model for CLILogin.
+type CLILogin struct {
+	ClientName string    `json:"client_name"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	UserCode   string    `json:"user_code"`
+}
+
+// CLILoginApproval defines model for CLILoginApproval.
+type CLILoginApproval struct {
+	ProjectId openapi_types.UUID `json:"project_id"`
+}
+
+// CLILoginKey The API key an approved login grants. Returned once.
+type CLILoginKey struct {
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+	ProjectId      openapi_types.UUID `json:"project_id"`
+	ProjectName    string             `json:"project_name"`
+
+	// Role Role within a project
+	Role ProjectRole `json:"role"`
+
+	// Secret The API key, used as a Bearer token.
+	Secret string `json:"secret"`
+}
+
+// CLILoginPoll defines model for CLILoginPoll.
+type CLILoginPoll struct {
+	// Key The API key an approved login grants. Returned once.
+	Key    *CLILoginKey       `json:"key,omitempty"`
+	Status CLILoginPollStatus `json:"status"`
+}
+
+// CLILoginPollStatus defines model for CLILoginPoll.Status.
+type CLILoginPollStatus string
+
+// CLILoginPollRequest defines model for CLILoginPollRequest.
+type CLILoginPollRequest struct {
+	DeviceToken string `json:"device_token"`
+}
+
+// CLILoginStart defines model for CLILoginStart.
+type CLILoginStart struct {
+	// DeviceToken Secret the tool polls with. Never shown to a person.
+	DeviceToken string `json:"device_token"`
+
+	// ExpiresIn Seconds until the login lapses.
+	ExpiresIn int `json:"expires_in"`
+
+	// Interval Seconds to wait between polls.
+	Interval int `json:"interval"`
+
+	// UserCode Short code for the person to compare with what the console shows.
+	UserCode string `json:"user_code"`
+
+	// VerificationUrl Console page that confirms this code, with the code filled in.
+	VerificationUrl string `json:"verification_url"`
+}
+
+// CLILoginStartRequest defines model for CLILoginStartRequest.
+type CLILoginStartRequest struct {
+	// ClientName Names the tool and machine asking, shown to the admin who confirms the code and used to name the API key.
+	ClientName string `json:"client_name"`
+}
 
 // Campaign defines model for Campaign.
 type Campaign struct {
@@ -2553,6 +2638,9 @@ type UserSubscriptionList struct {
 	Total int `json:"total"`
 }
 
+// CLILoginUserCode defines model for CLILoginUserCode.
+type CLILoginUserCode = string
+
 // IncludeDeleted defines model for IncludeDeleted.
 type IncludeDeleted = bool
 
@@ -3225,6 +3313,9 @@ type AuthWebhookParamsDriver string
 // SetActiveOrganizationJSONRequestBody defines body for SetActiveOrganization for application/json ContentType.
 type SetActiveOrganizationJSONRequestBody = SetActiveOrganization
 
+// ApproveCLILoginJSONRequestBody defines body for ApproveCLILogin for application/json ContentType.
+type ApproveCLILoginJSONRequestBody = CLILoginApproval
+
 // ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
 type ChangePasswordJSONRequestBody = ChangePasswordRequest
 
@@ -3396,6 +3487,12 @@ type CreateAdminJSONRequestBody = CreateAdmin
 // UpdateAdminJSONRequestBody defines body for UpdateAdmin for application/json ContentType.
 type UpdateAdminJSONRequestBody = UpdateAdmin
 
+// StartCLILoginJSONRequestBody defines body for StartCLILogin for application/json ContentType.
+type StartCLILoginJSONRequestBody = CLILoginStartRequest
+
+// PollCLILoginJSONRequestBody defines body for PollCLILogin for application/json ContentType.
+type PollCLILoginJSONRequestBody = CLILoginPollRequest
+
 // AuthCallbackJSONRequestBody defines body for AuthCallback for application/json ContentType.
 type AuthCallbackJSONRequestBody = AuthCallbackRequest
 
@@ -3491,6 +3588,17 @@ type ClientInterface interface {
 
 	// GetCurrentAPIKey request
 	GetCurrentAPIKey(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetCLILogin request
+	GetCLILogin(ctx context.Context, userCode CLILoginUserCode, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ApproveCLILoginWithBody request with any body
+	ApproveCLILoginWithBody(ctx context.Context, userCode CLILoginUserCode, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ApproveCLILogin(ctx context.Context, userCode CLILoginUserCode, body ApproveCLILoginJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeclineCLILogin request
+	DeclineCLILogin(ctx context.Context, userCode CLILoginUserCode, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListMyOrganizations request
 	ListMyOrganizations(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -4122,6 +4230,16 @@ type ClientInterface interface {
 	// Whoami request
 	Whoami(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// StartCLILoginWithBody request with any body
+	StartCLILoginWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	StartCLILogin(ctx context.Context, body StartCLILoginJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PollCLILoginWithBody request with any body
+	PollCLILoginWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PollCLILogin(ctx context.Context, body PollCLILoginJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// AuthCallbackWithBody request with any body
 	AuthCallbackWithBody(ctx context.Context, driver AuthCallbackParamsDriver, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -4201,6 +4319,54 @@ func (c *Client) SetActiveOrganization(ctx context.Context, body SetActiveOrgani
 
 func (c *Client) GetCurrentAPIKey(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetCurrentAPIKeyRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetCLILogin(ctx context.Context, userCode CLILoginUserCode, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetCLILoginRequest(c.Server, userCode)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ApproveCLILoginWithBody(ctx context.Context, userCode CLILoginUserCode, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewApproveCLILoginRequestWithBody(c.Server, userCode, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ApproveCLILogin(ctx context.Context, userCode CLILoginUserCode, body ApproveCLILoginJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewApproveCLILoginRequest(c.Server, userCode, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeclineCLILogin(ctx context.Context, userCode CLILoginUserCode, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeclineCLILoginRequest(c.Server, userCode)
 	if err != nil {
 		return nil, err
 	}
@@ -6947,6 +7113,54 @@ func (c *Client) Whoami(ctx context.Context, reqEditors ...RequestEditorFn) (*ht
 	return c.Client.Do(req)
 }
 
+func (c *Client) StartCLILoginWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartCLILoginRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) StartCLILogin(ctx context.Context, body StartCLILoginJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartCLILoginRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PollCLILoginWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPollCLILoginRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PollCLILogin(ctx context.Context, body PollCLILoginJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPollCLILoginRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) AuthCallbackWithBody(ctx context.Context, driver AuthCallbackParamsDriver, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAuthCallbackRequestWithBody(c.Server, driver, contentType, body)
 	if err != nil {
@@ -7235,6 +7449,121 @@ func NewGetCurrentAPIKeyRequest(server string) (*http.Request, error) {
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetCLILoginRequest generates requests for GetCLILogin
+func NewGetCLILoginRequest(server string, userCode CLILoginUserCode) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "userCode", userCode, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/admin/cli-logins/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewApproveCLILoginRequest calls the generic ApproveCLILogin builder with application/json body
+func NewApproveCLILoginRequest(server string, userCode CLILoginUserCode, body ApproveCLILoginJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewApproveCLILoginRequestWithBody(server, userCode, "application/json", bodyReader)
+}
+
+// NewApproveCLILoginRequestWithBody generates requests for ApproveCLILogin with any type of body
+func NewApproveCLILoginRequestWithBody(server string, userCode CLILoginUserCode, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "userCode", userCode, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/admin/cli-logins/%s/approve", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeclineCLILoginRequest generates requests for DeclineCLILogin
+func NewDeclineCLILoginRequest(server string, userCode CLILoginUserCode) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "userCode", userCode, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/admin/cli-logins/%s/decline", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -16726,6 +17055,86 @@ func NewWhoamiRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewStartCLILoginRequest calls the generic StartCLILogin builder with application/json body
+func NewStartCLILoginRequest(server string, body StartCLILoginJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewStartCLILoginRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewStartCLILoginRequestWithBody generates requests for StartCLILogin with any type of body
+func NewStartCLILoginRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/auth/cli")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPollCLILoginRequest calls the generic PollCLILogin builder with application/json body
+func NewPollCLILoginRequest(server string, body PollCLILoginJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPollCLILoginRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPollCLILoginRequestWithBody generates requests for PollCLILogin with any type of body
+func NewPollCLILoginRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/auth/cli/token")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewAuthCallbackRequest calls the generic AuthCallback builder with application/json body
 func NewAuthCallbackRequest(server string, driver AuthCallbackParamsDriver, body AuthCallbackJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -17332,6 +17741,17 @@ type ClientWithResponsesInterface interface {
 
 	// GetCurrentAPIKeyWithResponse request
 	GetCurrentAPIKeyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetCurrentAPIKeyResponse, error)
+
+	// GetCLILoginWithResponse request
+	GetCLILoginWithResponse(ctx context.Context, userCode CLILoginUserCode, reqEditors ...RequestEditorFn) (*GetCLILoginResponse, error)
+
+	// ApproveCLILoginWithBodyWithResponse request with any body
+	ApproveCLILoginWithBodyWithResponse(ctx context.Context, userCode CLILoginUserCode, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ApproveCLILoginResponse, error)
+
+	ApproveCLILoginWithResponse(ctx context.Context, userCode CLILoginUserCode, body ApproveCLILoginJSONRequestBody, reqEditors ...RequestEditorFn) (*ApproveCLILoginResponse, error)
+
+	// DeclineCLILoginWithResponse request
+	DeclineCLILoginWithResponse(ctx context.Context, userCode CLILoginUserCode, reqEditors ...RequestEditorFn) (*DeclineCLILoginResponse, error)
 
 	// ListMyOrganizationsWithResponse request
 	ListMyOrganizationsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListMyOrganizationsResponse, error)
@@ -17963,6 +18383,16 @@ type ClientWithResponsesInterface interface {
 	// WhoamiWithResponse request
 	WhoamiWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*WhoamiResponse, error)
 
+	// StartCLILoginWithBodyWithResponse request with any body
+	StartCLILoginWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartCLILoginResponse, error)
+
+	StartCLILoginWithResponse(ctx context.Context, body StartCLILoginJSONRequestBody, reqEditors ...RequestEditorFn) (*StartCLILoginResponse, error)
+
+	// PollCLILoginWithBodyWithResponse request with any body
+	PollCLILoginWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PollCLILoginResponse, error)
+
+	PollCLILoginWithResponse(ctx context.Context, body PollCLILoginJSONRequestBody, reqEditors ...RequestEditorFn) (*PollCLILoginResponse, error)
+
 	// AuthCallbackWithBodyWithResponse request with any body
 	AuthCallbackWithBodyWithResponse(ctx context.Context, driver AuthCallbackParamsDriver, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AuthCallbackResponse, error)
 
@@ -18071,6 +18501,97 @@ func (r GetCurrentAPIKeyResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetCurrentAPIKeyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetCLILoginResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *CLILogin
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r GetCLILoginResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetCLILoginResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetCLILoginResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ApproveCLILoginResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ApproveCLILoginResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ApproveCLILoginResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ApproveCLILoginResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeclineCLILoginResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r DeclineCLILoginResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeclineCLILoginResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeclineCLILoginResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -23489,6 +24010,68 @@ func (r WhoamiResponse) ContentType() string {
 	return ""
 }
 
+type StartCLILoginResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *CLILoginStart
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r StartCLILoginResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartCLILoginResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StartCLILoginResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PollCLILoginResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *CLILoginPoll
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r PollCLILoginResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PollCLILoginResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PollCLILoginResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type AuthCallbackResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -23940,6 +24523,41 @@ func (c *ClientWithResponses) GetCurrentAPIKeyWithResponse(ctx context.Context, 
 		return nil, err
 	}
 	return ParseGetCurrentAPIKeyResponse(rsp)
+}
+
+// GetCLILoginWithResponse request returning *GetCLILoginResponse
+func (c *ClientWithResponses) GetCLILoginWithResponse(ctx context.Context, userCode CLILoginUserCode, reqEditors ...RequestEditorFn) (*GetCLILoginResponse, error) {
+	rsp, err := c.GetCLILogin(ctx, userCode, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetCLILoginResponse(rsp)
+}
+
+// ApproveCLILoginWithBodyWithResponse request with arbitrary body returning *ApproveCLILoginResponse
+func (c *ClientWithResponses) ApproveCLILoginWithBodyWithResponse(ctx context.Context, userCode CLILoginUserCode, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ApproveCLILoginResponse, error) {
+	rsp, err := c.ApproveCLILoginWithBody(ctx, userCode, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseApproveCLILoginResponse(rsp)
+}
+
+func (c *ClientWithResponses) ApproveCLILoginWithResponse(ctx context.Context, userCode CLILoginUserCode, body ApproveCLILoginJSONRequestBody, reqEditors ...RequestEditorFn) (*ApproveCLILoginResponse, error) {
+	rsp, err := c.ApproveCLILogin(ctx, userCode, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseApproveCLILoginResponse(rsp)
+}
+
+// DeclineCLILoginWithResponse request returning *DeclineCLILoginResponse
+func (c *ClientWithResponses) DeclineCLILoginWithResponse(ctx context.Context, userCode CLILoginUserCode, reqEditors ...RequestEditorFn) (*DeclineCLILoginResponse, error) {
+	rsp, err := c.DeclineCLILogin(ctx, userCode, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeclineCLILoginResponse(rsp)
 }
 
 // ListMyOrganizationsWithResponse request returning *ListMyOrganizationsResponse
@@ -25940,6 +26558,40 @@ func (c *ClientWithResponses) WhoamiWithResponse(ctx context.Context, reqEditors
 	return ParseWhoamiResponse(rsp)
 }
 
+// StartCLILoginWithBodyWithResponse request with arbitrary body returning *StartCLILoginResponse
+func (c *ClientWithResponses) StartCLILoginWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartCLILoginResponse, error) {
+	rsp, err := c.StartCLILoginWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartCLILoginResponse(rsp)
+}
+
+func (c *ClientWithResponses) StartCLILoginWithResponse(ctx context.Context, body StartCLILoginJSONRequestBody, reqEditors ...RequestEditorFn) (*StartCLILoginResponse, error) {
+	rsp, err := c.StartCLILogin(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartCLILoginResponse(rsp)
+}
+
+// PollCLILoginWithBodyWithResponse request with arbitrary body returning *PollCLILoginResponse
+func (c *ClientWithResponses) PollCLILoginWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PollCLILoginResponse, error) {
+	rsp, err := c.PollCLILoginWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePollCLILoginResponse(rsp)
+}
+
+func (c *ClientWithResponses) PollCLILoginWithResponse(ctx context.Context, body PollCLILoginJSONRequestBody, reqEditors ...RequestEditorFn) (*PollCLILoginResponse, error) {
+	rsp, err := c.PollCLILogin(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePollCLILoginResponse(rsp)
+}
+
 // AuthCallbackWithBodyWithResponse request with arbitrary body returning *AuthCallbackResponse
 func (c *ClientWithResponses) AuthCallbackWithBodyWithResponse(ctx context.Context, driver AuthCallbackParamsDriver, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AuthCallbackResponse, error) {
 	rsp, err := c.AuthCallbackWithBody(ctx, driver, contentType, body, reqEditors...)
@@ -26153,6 +26805,91 @@ func ParseGetCurrentAPIKeyResponse(rsp *http.Response) (*GetCurrentAPIKeyRespons
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetCLILoginResponse parses an HTTP response from a GetCLILoginWithResponse call
+func ParseGetCLILoginResponse(rsp *http.Response) (*GetCLILoginResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetCLILoginResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CLILogin
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseApproveCLILoginResponse parses an HTTP response from a ApproveCLILoginWithResponse call
+func ParseApproveCLILoginResponse(rsp *http.Response) (*ApproveCLILoginResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ApproveCLILoginResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeclineCLILoginResponse parses an HTTP response from a DeclineCLILoginWithResponse call
+func ParseDeclineCLILoginResponse(rsp *http.Response) (*DeclineCLILoginResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeclineCLILoginResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -31655,6 +32392,72 @@ func ParseWhoamiResponse(rsp *http.Response) (*WhoamiResponse, error) {
 	return response, nil
 }
 
+// ParseStartCLILoginResponse parses an HTTP response from a StartCLILoginWithResponse call
+func ParseStartCLILoginResponse(rsp *http.Response) (*StartCLILoginResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartCLILoginResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest CLILoginStart
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePollCLILoginResponse parses an HTTP response from a PollCLILoginWithResponse call
+func ParsePollCLILoginResponse(rsp *http.Response) (*PollCLILoginResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PollCLILoginResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CLILoginPoll
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseAuthCallbackResponse parses an HTTP response from a AuthCallbackWithResponse call
 func ParseAuthCallbackResponse(rsp *http.Response) (*AuthCallbackResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -32064,6 +32867,15 @@ type ServerInterface interface {
 	// Get the calling API key
 	// (GET /api/admin/auth/key)
 	GetCurrentAPIKey(w http.ResponseWriter, r *http.Request)
+	// Get a pending command-line login
+	// (GET /api/admin/cli-logins/{userCode})
+	GetCLILogin(w http.ResponseWriter, r *http.Request, userCode CLILoginUserCode)
+	// Approve a command-line login
+	// (POST /api/admin/cli-logins/{userCode}/approve)
+	ApproveCLILogin(w http.ResponseWriter, r *http.Request, userCode CLILoginUserCode)
+	// Decline a command-line login
+	// (POST /api/admin/cli-logins/{userCode}/decline)
+	DeclineCLILogin(w http.ResponseWriter, r *http.Request, userCode CLILoginUserCode)
 	// List my organizations
 	// (GET /api/admin/organizations)
 	ListMyOrganizations(w http.ResponseWriter, r *http.Request)
@@ -32586,6 +33398,12 @@ type ServerInterface interface {
 	// Get current admin
 	// (GET /api/admin/tenant/whoami)
 	Whoami(w http.ResponseWriter, r *http.Request)
+	// Start a command-line login
+	// (POST /api/auth/cli)
+	StartCLILogin(w http.ResponseWriter, r *http.Request)
+	// Poll a command-line login
+	// (POST /api/auth/cli/token)
+	PollCLILogin(w http.ResponseWriter, r *http.Request)
 	// Complete authentication
 	// (POST /api/auth/login/{driver}/callback)
 	AuthCallback(w http.ResponseWriter, r *http.Request, driver AuthCallbackParamsDriver)
@@ -32643,6 +33461,24 @@ func (_ Unimplemented) SetActiveOrganization(w http.ResponseWriter, r *http.Requ
 // Get the calling API key
 // (GET /api/admin/auth/key)
 func (_ Unimplemented) GetCurrentAPIKey(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Get a pending command-line login
+// (GET /api/admin/cli-logins/{userCode})
+func (_ Unimplemented) GetCLILogin(w http.ResponseWriter, r *http.Request, userCode CLILoginUserCode) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Approve a command-line login
+// (POST /api/admin/cli-logins/{userCode}/approve)
+func (_ Unimplemented) ApproveCLILogin(w http.ResponseWriter, r *http.Request, userCode CLILoginUserCode) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Decline a command-line login
+// (POST /api/admin/cli-logins/{userCode}/decline)
+func (_ Unimplemented) DeclineCLILogin(w http.ResponseWriter, r *http.Request, userCode CLILoginUserCode) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -33690,6 +34526,18 @@ func (_ Unimplemented) Whoami(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Start a command-line login
+// (POST /api/auth/cli)
+func (_ Unimplemented) StartCLILogin(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Poll a command-line login
+// (POST /api/auth/cli/token)
+func (_ Unimplemented) PollCLILogin(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Complete authentication
 // (POST /api/auth/login/{driver}/callback)
 func (_ Unimplemented) AuthCallback(w http.ResponseWriter, r *http.Request, driver AuthCallbackParamsDriver) {
@@ -33814,6 +34662,102 @@ func (siw *ServerInterfaceWrapper) GetCurrentAPIKey(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCurrentAPIKey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCLILogin operation middleware
+func (siw *ServerInterfaceWrapper) GetCLILogin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userCode" -------------
+	var userCode CLILoginUserCode
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userCode", chi.URLParam(r, "userCode"), &userCode, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userCode", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, HttpBearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCLILogin(w, r, userCode)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ApproveCLILogin operation middleware
+func (siw *ServerInterfaceWrapper) ApproveCLILogin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userCode" -------------
+	var userCode CLILoginUserCode
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userCode", chi.URLParam(r, "userCode"), &userCode, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userCode", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, HttpBearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ApproveCLILogin(w, r, userCode)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeclineCLILogin operation middleware
+func (siw *ServerInterfaceWrapper) DeclineCLILogin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userCode" -------------
+	var userCode CLILoginUserCode
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userCode", chi.URLParam(r, "userCode"), &userCode, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userCode", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, HttpBearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeclineCLILogin(w, r, userCode)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -42222,6 +43166,34 @@ func (siw *ServerInterfaceWrapper) Whoami(w http.ResponseWriter, r *http.Request
 	handler.ServeHTTP(w, r)
 }
 
+// StartCLILogin operation middleware
+func (siw *ServerInterfaceWrapper) StartCLILogin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartCLILogin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PollCLILogin operation middleware
+func (siw *ServerInterfaceWrapper) PollCLILogin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PollCLILogin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AuthCallback operation middleware
 func (siw *ServerInterfaceWrapper) AuthCallback(w http.ResponseWriter, r *http.Request) {
 
@@ -42678,6 +43650,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/auth/key", wrapper.GetCurrentAPIKey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/cli-logins/{userCode}", wrapper.GetCLILogin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/cli-logins/{userCode}/approve", wrapper.ApproveCLILogin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/cli-logins/{userCode}/decline", wrapper.DeclineCLILogin)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/organizations", wrapper.ListMyOrganizations)
@@ -43200,6 +44181,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/tenant/whoami", wrapper.Whoami)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/auth/cli", wrapper.StartCLILogin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/auth/cli/token", wrapper.PollCLILogin)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/auth/login/{driver}/callback", wrapper.AuthCallback)
