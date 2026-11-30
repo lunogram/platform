@@ -178,7 +178,7 @@ func NewServer(ctx graceful.Context, logger *zap.Logger, cfg config.Node, db *st
 
 	// Provider webhook endpoint (unauthenticated — providers can't send JWTs).
 	router.Post("/webhooks/{projectID}/providers/{providerID}",
-		ProviderWebhookHandler(logger, mgmtStores, usersStore, registry, linkPub, cfg.Webhook.MaxBodySize, cfg.PublicBaseURL()),
+		ProviderWebhookHandler(logger, mgmtStores, registry, linkPub, cfg.Webhook.MaxBodySize, cfg.PublicBaseURL()),
 	)
 
 	// Serve static assets - use sub-filesystem to strip the "client/static" prefix

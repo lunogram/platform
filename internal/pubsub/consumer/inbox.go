@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -70,6 +71,12 @@ func newInboxHandler(
 // This allows tracking repeated actions (e.g. multiple reads of the same
 // message) as individual events.
 func PublishInboxLifecycleEvent(ctx context.Context, pub pubsub.Publisher, message *subjects.InboxMessage, eventName string) error {
+	return publishInboxEvent(ctx, pub, message, eventName, nil)
+}
+
+// publishInboxEvent publishes eventName for the user or organization that owns
+// message. The event data describes the message; extra adds fields to it.
+func publishInboxEvent(ctx context.Context, pub pubsub.Publisher, message *subjects.InboxMessage, eventName string, extra map[string]any) error {
 	if pub == nil {
 		return fmt.Errorf("inbox events: publisher is nil")
 	}
@@ -87,6 +94,7 @@ func PublishInboxLifecycleEvent(ctx context.Context, pub pubsub.Publisher, messa
 	if message.BroadcastID != nil {
 		data["broadcast_id"] = message.BroadcastID.String()
 	}
+	maps.Copy(data, extra)
 
 	switch {
 	case message.UserID != nil:
@@ -321,8 +329,10 @@ func (h *InboxHandler) DispatchDirect(ctx context.Context, msg jetstream.Msg, me
 	if message.UserID != nil {
 		record = h.providerMessages.RecordUserProviderMessage
 	}
-	h.recordProviderMessage(ctx, h.logger, providerModule, record, message.ProjectID, providerConfig.Provider.ID, message.ID, resp)
-
+	if err := h.recordProviderMessage(ctx, providerModule, record, message.ProjectID, providerConfig.Provider.ID, message.ID, resp); err != nil {
+		h.logger.Error("failed to record provider message ID", zap.Error(err))
+		return err
+	}
 	return nil
 }
 
@@ -330,21 +340,20 @@ type recordProviderMessageFunc func(ctx context.Context, projectID, providerID u
 
 // recordProviderMessage maps the ID the provider returned for a send to the
 // inbox message, so a webhook that identifies the message only by that ID can
-// be correlated. Modules without a webhook never need the mapping. The message
-// has already been sent, so a failure is logged rather than returned:
-// redelivering the dispatch would send it again.
-func (h *InboxHandler) recordProviderMessage(ctx context.Context, logger *zap.Logger, module *internalProviders.Provider, record recordProviderMessageFunc, projectID, providerID, inboxMessageID uuid.UUID, resp *providers.SendResponse) {
+// be correlated. Modules without a webhook never need the mapping.
+//
+// A failure is returned so the dispatch is redelivered, as for a failure to
+// mark the message sent: the send is repeated, which a module avoids
+// duplicating by passing the inbox message ID as its idempotency key.
+func (h *InboxHandler) recordProviderMessage(ctx context.Context, module *internalProviders.Provider, record recordProviderMessageFunc, projectID, providerID, inboxMessageID uuid.UUID, resp *providers.SendResponse) error {
 	if resp == nil || resp.ID == "" || !module.SupportsWebhook() {
-		return
+		return nil
 	}
 
 	if err := record(ctx, projectID, providerID, resp.ID, inboxMessageID); err != nil {
-		logger.Error("failed to record provider message ID",
-			zap.Error(err),
-			zap.Stringer("inbox_message_id", inboxMessageID),
-			zap.String("provider_message_id", resp.ID),
-		)
+		return fmt.Errorf("record provider message ID %q for inbox message %s: %w", resp.ID, inboxMessageID, err)
 	}
+	return nil
 }
 
 // FanOutPush publishes one NATS message per (inbox_message, provider) pair on

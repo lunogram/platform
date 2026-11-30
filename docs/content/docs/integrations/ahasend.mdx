@@ -54,22 +54,22 @@ Note your **account ID** from the dashboard's account settings as well.
 
 ## Webhooks
 
-Lunogram exposes a webhook endpoint for your AhaSend integration that maps AhaSend message events to delivery status updates:
+Lunogram exposes a webhook endpoint for your AhaSend integration. Each AhaSend message event is matched to the message Lunogram sent and recorded as an event on that message's user or organization:
 
 | AhaSend event | Lunogram event |
 |---------------|----------------|
-| `message.reception` | sent |
-| `message.delivered` | delivered |
-| `message.transient_error` | deferred |
-| `message.bounced` | bounced |
-| `message.failed` | bounced |
-| `message.suppressed` | dropped |
-| `message.opened` | opened |
-| `message.clicked` | clicked |
-| `message.complained` | complained |
-| `message.unsubscribed` | unsubscribed |
+| `message.reception` | `provider.sent` |
+| `message.delivered` | `provider.delivered` |
+| `message.transient_error` | `provider.deferred` |
+| `message.bounced` | `provider.bounced` |
+| `message.failed` | `provider.bounced` |
+| `message.suppressed` | `provider.dropped` |
+| `message.opened` | `provider.opened` |
+| `message.clicked` | `provider.clicked` |
+| `message.complained` | `provider.complained` |
+| `message.unsubscribed` | `provider.unsubscribed` |
 
-Other AhaSend events, such as suppression, domain, and contact events, are acknowledged and ignored.
+Other AhaSend events, such as suppression, domain, and contact events, are acknowledged and ignored, as are events for messages Lunogram did not send.
 
 To enable webhooks:
 

@@ -268,7 +268,10 @@ func (h *OrganizationInboxHandler) Dispatch() HandlerFunc {
 			return err
 		}
 
-		h.recordProviderMessage(ctx, logger, providerModule, h.providerMessages.RecordOrganizationProviderMessage, event.ProjectID, event.ProviderID, event.InboxMessageID, resp)
+		if err := h.recordProviderMessage(ctx, providerModule, h.providerMessages.RecordOrganizationProviderMessage, event.ProjectID, event.ProviderID, event.InboxMessageID, resp); err != nil {
+			logger.Error("failed to record provider message ID", zap.Error(err))
+			return err
+		}
 
 		marked, err := h.usrs.InboxStore.MarkOrganizationInboxMessageSent(ctx, event.InboxMessageID)
 		if err != nil {

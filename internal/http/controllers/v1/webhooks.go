@@ -1,8 +1,6 @@
 package v1
 
 import (
-	"context"
-	"database/sql"
 	"errors"
 	"io"
 	"net/http"
@@ -19,19 +17,13 @@ import (
 	"go.uber.org/zap"
 )
 
-// providerMessageLookup resolves the ID a provider returned for a send to the
-// inbox message it delivered.
-type providerMessageLookup interface {
-	LookupProviderMessage(ctx context.Context, projectID, providerID uuid.UUID, providerMessageID string) (uuid.UUID, error)
-}
-
 // ProviderWebhookHandler handles inbound provider webhook callbacks.
 // Provider webhooks (Resend, Twilio, SendGrid, etc.) POST delivery status
 // updates to this endpoint. The handler delegates parsing and signature
 // verification to the provider's WASM module, then publishes the resulting
 // events to the providers.webhooks.{project_id} NATS subject for downstream
 // processing.
-func ProviderWebhookHandler(logger *zap.Logger, mgmt *management.State, messages providerMessageLookup, registry *providers.Registry, pub pubsub.Publisher, maxBodySize int64, baseURL string) http.HandlerFunc {
+func ProviderWebhookHandler(logger *zap.Logger, mgmt *management.State, registry *providers.Registry, pub pubsub.Publisher, maxBodySize int64, baseURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 
@@ -110,31 +102,12 @@ func ProviderWebhookHandler(logger *zap.Logger, mgmt *management.State, messages
 		// Publish each event to NATS on the provider webhooks subject.
 		// Events are validated against the canonical set of provider event names
 		// so that WASM modules cannot inject arbitrary event names into the pipeline.
-		// TODO(events-log-consumer): build a NATS consumer on
-		// schemas.ProvidersWebhook(projectID) that joins the InboxMessageID
-		// back to the originating inbox message and writes a row to the
-		// events log. Tracked as a follow-up issue.
+		// The providers-webhooks consumer correlates each event with its inbox
+		// message, resolving MessageID for providers that cannot echo the inbox
+		// message ID back, and records it on the message's user or organization.
 		for _, event := range res.Events {
-			// Providers that cannot echo the inbox message ID back identify the
-			// message only by the ID they returned on send.
-			if event.InboxMessageID == uuid.Nil && event.MessageID != "" {
-				inboxMessageID, err := messages.LookupProviderMessage(ctx, projectID, providerID, event.MessageID)
-				switch {
-				case errors.Is(err, sql.ErrNoRows):
-				case err != nil:
-					logger.Error("failed to resolve provider message ID",
-						zap.String("event_name", event.EventName.String()),
-						zap.Error(err),
-					)
-					w.WriteHeader(http.StatusInternalServerError)
-					return
-				default:
-					event.InboxMessageID = inboxMessageID
-				}
-			}
-
-			if event.InboxMessageID == uuid.Nil {
-				logger.Warn("webhook event has no inbox message ID, skipping",
+			if event.InboxMessageID == uuid.Nil && event.MessageID == "" {
+				logger.Warn("webhook event identifies no message, skipping",
 					zap.String("event_name", event.EventName.String()),
 				)
 				continue

@@ -115,6 +115,7 @@ func TestBootstrapCreatesAllConsumers(t *testing.T) {
 		{ns.Stream(StreamUserEvents), ns.Consumer(ConsumerUserEventsSchema), ns.Subject("users.events.schema.>")},
 		{ns.Stream(StreamJourneys), ns.Consumer(ConsumerJourneysAdvance), ns.Subject("journeys.advance.>")},
 		{ns.Stream(StreamLists), ns.Consumer(ConsumerListsRecompute), ns.Subject("lists.recompute.>")},
+		{ns.Stream(StreamProviders), ns.Consumer(ConsumerProviderWebhooks), ns.Subject("providers.webhooks.>")},
 	}
 
 	for _, tc := range consumers {

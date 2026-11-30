@@ -289,7 +289,10 @@ func (h *UserInboxHandler) Dispatch() HandlerFunc {
 			return err
 		}
 
-		h.recordProviderMessage(ctx, logger, providerModule, h.providerMessages.RecordUserProviderMessage, event.ProjectID, event.ProviderID, event.InboxMessageID, resp)
+		if err := h.recordProviderMessage(ctx, providerModule, h.providerMessages.RecordUserProviderMessage, event.ProjectID, event.ProviderID, event.InboxMessageID, resp); err != nil {
+			logger.Error("failed to record provider message ID", zap.Error(err))
+			return err
+		}
 
 		// Mark the inbox message as sent and publish the lifecycle event.
 		// The idempotent guard (sent_at IS NULL) ensures we fire only once
