@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { createMemoryRouter, RouterProvider } from "react-router"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { oapiClient } from "@/oapi/client"
 import CliLogin from "./CliLogin"
 
@@ -37,13 +37,27 @@ function renderPage(url: string) {
 function mockLoad(loginStatus: number) {
     vi.mocked(oapiClient.GET).mockImplementation((async (path: string) => {
         if (path === "/api/admin/projects") {
-            return { data: { results: [{ id: "p1", name: "Acme" }] }, response: { status: 200 } }
+            return {
+                data: { results: [{ id: "p1", name: "Acme" }], total: 1 },
+                response: { status: 200 },
+            }
         }
         return loginStatus === 200
             ? { data: login, response: { status: 200 } }
             : { error: { detail: "gone" }, response: { status: loginStatus } }
     }) as never)
 }
+beforeAll(() => {
+    // Radix Select uses pointer, scroll and resize APIs that jsdom lacks.
+    Element.prototype.hasPointerCapture = () => false
+    Element.prototype.releasePointerCapture = () => {}
+    Element.prototype.scrollIntoView = () => {}
+    globalThis.ResizeObserver ??= class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+    }
+})
 
 describe("CLI login page", () => {
     beforeEach(() => {
@@ -92,6 +106,36 @@ describe("CLI login page", () => {
         expect(oapiClient.POST).toHaveBeenCalledWith("/api/admin/cli-logins/{userCode}/decline", {
             params: { path: { userCode: "BDFG-HJKL" } },
         })
+    })
+
+    it("offers every project, not only the first page", async () => {
+        const page = (from: number, count: number) =>
+            Array.from({ length: count }, (_, i) => ({
+                id: `p${from + i}`,
+                name: `Project ${from + i}`,
+            }))
+        vi.mocked(oapiClient.GET).mockImplementation((async (
+            path: string,
+            init: { params: { query?: { offset?: number } } },
+        ) => {
+            if (path === "/api/admin/projects") {
+                const offset = init.params.query?.offset ?? 0
+                const results = offset === 0 ? page(0, 100) : page(100, 5)
+                return { data: { results, total: 105 }, response: { status: 200 } }
+            }
+            return { data: login, response: { status: 200 } }
+        }) as never)
+        renderPage("/cli?code=BDFG-HJKL")
+
+        await userEvent.click(await screen.findByRole("combobox"))
+        expect(await screen.findByRole("option", { name: "Project 104" })).toBeInTheDocument()
+    })
+
+    it("offers a retry when the network fails", async () => {
+        vi.mocked(oapiClient.GET).mockRejectedValue(new TypeError("Failed to fetch"))
+        renderPage("/cli?code=BDFG-HJKL")
+
+        expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument()
     })
 
     it("tells an expired or used code apart from a failure", async () => {

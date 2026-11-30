@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { FormEvent, ReactNode } from "react"
 import { Link, useSearchParams } from "react-router"
 import { useTranslation } from "react-i18next"
@@ -65,6 +65,24 @@ function Heading({
     )
 }
 
+// allProjects reads every page of the admin's projects (the API returns at
+// most 100 at a time), or null when a page fails.
+async function allProjects(): Promise<Project[] | null> {
+    const projects: Project[] = []
+    for (;;) {
+        const page = await oapiClient.GET("/api/admin/projects", {
+            params: { query: { limit: 100, offset: projects.length } },
+        })
+        if (page.error !== undefined) {
+            return null
+        }
+        projects.push(...page.data.results)
+        if (page.data.results.length === 0 || projects.length >= page.data.total) {
+            return projects
+        }
+    }
+}
+
 // CliLogin confirms a login a command-line tool started (RFC 8628 style): the
 // tool shows a code and opens this page with it; approving here grants the tool
 // an editor API key for the chosen project. Nothing is redeemed on render, so a
@@ -81,31 +99,44 @@ export default function CliLogin() {
     const [projectId, setProjectId] = useState("")
     const [deciding, setDeciding] = useState<"approve" | "decline" | null>(null)
 
+    // The code the latest load is for. A slower load for a code the URL has
+    // since moved away from must not replace what is on screen.
+    const loading = useRef(code)
+
     const load = useCallback(async () => {
+        loading.current = code
         if (!code) {
             setState({ status: "enter" })
             return
         }
         setState({ status: "loading" })
 
-        const [login, projects] = await Promise.all([
-            oapiClient.GET("/api/admin/cli-logins/{userCode}", {
-                params: { path: { userCode: code } },
-            }),
-            oapiClient.GET("/api/admin/projects", { params: { query: { limit: 100 } } }),
-        ])
-        if (login.response.status === 404) {
-            setState({ status: "gone" })
+        let next: PageState
+        try {
+            const [login, projects] = await Promise.all([
+                oapiClient.GET("/api/admin/cli-logins/{userCode}", {
+                    params: { path: { userCode: code } },
+                }),
+                allProjects(),
+            ])
+            if (login.response.status === 404) {
+                next = { status: "gone" }
+            } else if (login.error !== undefined || projects === null) {
+                next = { status: "error" }
+            } else {
+                next = { status: "ready", login: login.data, projects }
+            }
+        } catch {
+            next = { status: "error" }
+        }
+        if (loading.current !== code) {
             return
         }
-        if (login.error !== undefined || projects.error !== undefined) {
-            setState({ status: "error" })
-            return
+        if (next.status === "ready") {
+            const { projects } = next
+            setProjectId((current) => current || (projects.length === 1 ? projects[0].id : ""))
         }
-
-        const results = projects.data.results
-        setProjectId((current) => current || (results.length === 1 ? results[0].id : ""))
-        setState({ status: "ready", login: login.data, projects: results })
+        setState(next)
     }, [code])
 
     useEffect(() => {
@@ -120,12 +151,14 @@ export default function CliLogin() {
         }
     }
 
-    const approve = async (projects: Project[]) => {
+    // Both decisions name the login that is on screen, never whatever the URL
+    // says now: the admin approves the tool they looked at.
+    const approve = async (login: CLILogin, projects: Project[]) => {
         setDeciding("approve")
         try {
             unwrap(
                 await oapiClient.POST("/api/admin/cli-logins/{userCode}/approve", {
-                    params: { path: { userCode: code } },
+                    params: { path: { userCode: login.user_code } },
                     body: { project_id: projectId },
                 }),
             )
@@ -140,12 +173,12 @@ export default function CliLogin() {
         }
     }
 
-    const decline = async () => {
+    const decline = async (login: CLILogin) => {
         setDeciding("decline")
         try {
             unwrap(
                 await oapiClient.POST("/api/admin/cli-logins/{userCode}/decline", {
-                    params: { path: { userCode: code } },
+                    params: { path: { userCode: login.user_code } },
                 }),
             )
             setState({ status: "declined" })
@@ -254,7 +287,7 @@ export default function CliLogin() {
                             className="w-full"
                             disabled={!projectId || deciding !== null}
                             isLoading={deciding === "approve"}
-                            onClick={() => approve(state.projects)}
+                            onClick={() => approve(state.login, state.projects)}
                         >
                             {t("cli_login_approve", "Approve")}
                         </Button>
@@ -263,7 +296,7 @@ export default function CliLogin() {
                             className="w-full"
                             disabled={deciding !== null}
                             isLoading={deciding === "decline"}
-                            onClick={decline}
+                            onClick={() => decline(state.login)}
                         >
                             {t("cli_login_decline", "Decline")}
                         </Button>

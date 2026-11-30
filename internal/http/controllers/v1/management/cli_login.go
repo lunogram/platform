@@ -105,7 +105,12 @@ func (s *cliLoginStore) create(ctx context.Context, deviceHash string, login cli
 }
 
 func (s *cliLoginStore) load(ctx context.Context, deviceHash string) (cliLogin, error) {
-	encoded, err := s.client.Get(ctx, s.loginKey(deviceHash)).Bytes()
+	return s.read(ctx, s.client, deviceHash)
+}
+
+// read loads a login through c, the client or a transaction watching it.
+func (s *cliLoginStore) read(ctx context.Context, c goredis.Cmdable, deviceHash string) (cliLogin, error) {
+	encoded, err := c.Get(ctx, s.loginKey(deviceHash)).Bytes()
 	if errors.Is(err, goredis.Nil) {
 		return cliLogin{}, errCLILoginNotFound
 	}
@@ -138,32 +143,52 @@ func (s *cliLoginStore) pending(ctx context.Context, code string) (cliLogin, err
 	return login, nil
 }
 
-// decide records an approval or a decline. The user code is taken with GETDEL,
-// so two decisions on one code cannot both land.
+// decide records an approval or a decline and spends the user code, in one
+// transaction: a request that fails half way (or is cancelled) changes
+// nothing, so the login can still be decided, and of two decisions on one
+// code only one lands.
 func (s *cliLoginStore) decide(ctx context.Context, code string, decide func(*cliLogin)) error {
-	deviceHash, err := s.client.GetDel(ctx, s.codeKey(code)).Result()
-	if errors.Is(err, goredis.Nil) {
-		return errCLILoginNotFound
-	}
-	if err != nil {
-		return err
-	}
-	login, err := s.load(ctx, deviceHash)
-	if err != nil {
-		return err
-	}
-	if login.Status != oapi.CLILoginPending {
-		return errCLILoginNotFound
-	}
+	codeKey := s.codeKey(code)
+	err := s.client.Watch(ctx, func(tx *goredis.Tx) error {
+		deviceHash, err := tx.Get(ctx, codeKey).Result()
+		if errors.Is(err, goredis.Nil) {
+			return errCLILoginNotFound
+		}
+		if err != nil {
+			return err
+		}
+		loginKey := s.loginKey(deviceHash)
+		if err := tx.Watch(ctx, loginKey).Err(); err != nil {
+			return err
+		}
+		login, err := s.read(ctx, tx, deviceHash)
+		if err != nil {
+			return err
+		}
+		if login.Status != oapi.CLILoginPending {
+			return errCLILoginNotFound
+		}
 
-	decide(&login)
-	encoded, err := json.Marshal(login)
-	if err != nil {
+		decide(&login)
+		encoded, err := json.Marshal(login)
+		if err != nil {
+			return err
+		}
+		_, err = tx.TxPipelined(ctx, func(pipe goredis.Pipeliner) error {
+			// KEEPTTL: a decision does not extend the login's life. XX: a
+			// login that lapsed meanwhile stays gone rather than coming back
+			// without an expiry.
+			pipe.SetArgs(ctx, loginKey, encoded, goredis.SetArgs{KeepTTL: true, Mode: "XX"})
+			pipe.Del(ctx, codeKey)
+			return nil
+		})
 		return err
+	}, codeKey)
+	if errors.Is(err, goredis.TxFailedErr) || errors.Is(err, goredis.Nil) {
+		// another decision, or the login lapsing, got there first
+		return errCLILoginNotFound
 	}
-	// KEEPTTL: a decision does not extend the login's life. XX: a login that
-	// lapsed in the meantime stays gone.
-	return s.client.SetArgs(ctx, s.loginKey(deviceHash), encoded, goredis.SetArgs{KeepTTL: true, Mode: "XX"}).Err()
+	return err
 }
 
 // take ends a decided login and returns it. GETDEL makes the hand-over single
