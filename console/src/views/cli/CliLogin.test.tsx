@@ -149,27 +149,16 @@ describe("CLI login page", () => {
         expect(await screen.findByRole("option", { name: "Project 104" })).toBeInTheDocument()
     })
 
-    it("lets an admin in several organizations pick another one's project", async () => {
-        let active = "o1"
+    it("lets an admin in several organizations switch to another one", async () => {
         mockLoad({
             organizations: () => [
-                { id: "o1", name: "Acme Inc", role: "owner", is_active: active === "o1" },
-                { id: "o2", name: "Globex", role: "admin", is_active: active === "o2" },
+                { id: "o1", name: "Acme Inc", role: "owner", is_active: true },
+                { id: "o2", name: "Globex", role: "admin", is_active: false },
             ],
-            projects: () =>
-                active === "o1"
-                    ? { results: [{ id: "p1", name: "Acme" }], total: 1 }
-                    : { results: [{ id: "p2", name: "Globex Mail" }], total: 1 },
         })
-        vi.mocked(oapiClient.POST).mockImplementation((async (
-            path: string,
-            init: { body: { organization_id: string } },
-        ) => {
-            if (path === "/api/admin/active-organization") {
-                active = init.body.organization_id
-            }
-            return { response: { status: 204 } }
-        }) as never)
+        vi.mocked(oapiClient.POST).mockResolvedValue({ response: { status: 204 } } as never)
+        const reload = vi.fn()
+        vi.stubGlobal("location", { ...window.location, reload })
         renderPage("/cli?code=BDFG-HJKL")
 
         const organization = await screen.findByRole("combobox", { name: "Organization" })
@@ -177,16 +166,11 @@ describe("CLI login page", () => {
         await userEvent.click(organization)
         await userEvent.click(await screen.findByRole("option", { name: "Globex" }))
 
-        await waitFor(() =>
-            expect(screen.getByRole("combobox", { name: "Organization" })).toHaveTextContent(
-                "Globex",
-            ),
-        )
+        await waitFor(() => expect(reload).toHaveBeenCalled())
         expect(oapiClient.POST).toHaveBeenCalledWith("/api/admin/active-organization", {
             body: { organization_id: "o2" },
         })
-        expect(screen.getByRole("combobox", { name: "Project" })).toHaveTextContent("Globex Mail")
-        expect(screen.getByText("BDFG-HJKL")).toBeInTheDocument()
+        vi.unstubAllGlobals()
     })
 
     it("offers a retry when the network fails", async () => {

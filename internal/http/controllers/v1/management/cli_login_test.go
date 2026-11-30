@@ -26,6 +26,7 @@ type cliLoginEnv struct {
 	controller *CLILoginController
 	state      *management.State
 	engine     *rbac.Engine
+	orgID      uuid.UUID
 	projectID  uuid.UUID
 	admin      context.Context // a signed-in admin with the given organization role
 }
@@ -69,6 +70,7 @@ func newCLILoginEnv(t *testing.T, orgRole string, withRedis bool) *cliLoginEnv {
 		controller: NewCLILoginController(zaptest.NewLogger(t), state, engine, rdb, cfg, nil),
 		state:      state,
 		engine:     engine,
+		orgID:      orgID,
 		projectID:  projectID,
 		admin:      adminCtx,
 	}
@@ -153,6 +155,46 @@ func TestCLILoginApprovedHandsOutAnEditorKeyOnce(t *testing.T) {
 	status, _ = e.poll(t, started.DeviceToken)
 	assert.Equal(t, http.StatusNotFound, status, "the key is handed out once")
 	assert.Equal(t, http.StatusNotFound, e.get(t, started.UserCode), "the code is single-use")
+}
+
+func TestCLILoginKeepsTheApprovalWhenNoKeyCanBeMade(t *testing.T) {
+	t.Parallel()
+	e := newCLILoginEnv(t, "admin", true)
+	started := e.start(t)
+	require.Equal(t, http.StatusNoContent, e.approve(t, e.admin, started.UserCode, e.projectID))
+
+	// the project goes before the tool collects its key
+	require.NoError(t, e.state.DeleteProject(t.Context(), e.projectID, e.orgID))
+
+	for range 2 {
+		res := httptest.NewRecorder()
+		e.controller.PollCLILogin(res, httptest.NewRequest("POST", "/api/auth/cli/token", mustJSON(t, oapi.CLILoginPollRequest{DeviceToken: started.DeviceToken})))
+		require.Equal(t, http.StatusNotFound, res.Code)
+		assert.Contains(t, res.Body.String(), "project was deleted", "the approval is still there to retry, not used up")
+	}
+}
+
+func TestCLILoginKeyIsMadeByOnePollAtATime(t *testing.T) {
+	t.Parallel()
+	e := newCLILoginEnv(t, "admin", true)
+	started := e.start(t)
+	require.Equal(t, http.StatusNoContent, e.approve(t, e.admin, started.UserCode, e.projectID))
+
+	// another poll is creating the key
+	deviceHash := hashDeviceToken(started.DeviceToken)
+	claimed, err := e.controller.logins.claim(t.Context(), deviceHash)
+	require.NoError(t, err)
+	require.True(t, claimed)
+
+	status, polled := e.poll(t, started.DeviceToken)
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, oapi.CLILoginPending, polled.Status, "a second poll must not make a second key")
+
+	// that poll failed and let go: the next one makes the key
+	require.NoError(t, e.controller.logins.release(t.Context(), deviceHash))
+	status, polled = e.poll(t, started.DeviceToken)
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, oapi.CLILoginApproved, polled.Status)
 }
 
 func TestCLILoginDeclined(t *testing.T) {

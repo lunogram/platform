@@ -36,6 +36,11 @@ const (
 	// cliLoginInterval is how often a tool may poll, the RFC 8628 default.
 	cliLoginInterval = 5 * time.Second
 
+	// cliMintLease bounds how long one poll holds an approved login while it
+	// creates the key: far longer than a database insert and an RBAC write,
+	// short enough that a poll which died mid-way doesn't strand the login.
+	cliMintLease = 30 * time.Second
+
 	// cliStartIPLimit bounds how many logins one source may start. Each one
 	// holds Redis keys for cliLoginTTL.
 	cliStartIPLimit  = 20
@@ -75,6 +80,7 @@ type cliLoginStore struct {
 
 func (s *cliLoginStore) loginKey(deviceHash string) string { return s.prefix + "login:" + deviceHash }
 func (s *cliLoginStore) codeKey(code string) string        { return s.prefix + "code:" + code }
+func (s *cliLoginStore) claimKey(deviceHash string) string { return s.prefix + "claim:" + deviceHash }
 
 // create stores a new login, retrying on the rare user code collision.
 func (s *cliLoginStore) create(ctx context.Context, deviceHash string, login cliLogin) (cliLogin, error) {
@@ -191,7 +197,7 @@ func (s *cliLoginStore) decide(ctx context.Context, code string, decide func(*cl
 	return err
 }
 
-// take ends a decided login and returns it. GETDEL makes the hand-over single
+// take ends a declined login and returns it. GETDEL makes the hand-over single
 // use: of two concurrent polls, one gets the login and the other a 404.
 func (s *cliLoginStore) take(ctx context.Context, deviceHash string) (cliLogin, error) {
 	encoded, err := s.client.GetDel(ctx, s.loginKey(deviceHash)).Bytes()
@@ -206,6 +212,21 @@ func (s *cliLoginStore) take(ctx context.Context, deviceHash string) (cliLogin, 
 		return cliLogin{}, errCLILoginNotFound
 	}
 	return login, nil
+}
+
+// claim reserves an approved login for the one poll that creates its key.
+func (s *cliLoginStore) claim(ctx context.Context, deviceHash string) (bool, error) {
+	return s.client.SetNX(ctx, s.claimKey(deviceHash), 1, cliMintLease).Result()
+}
+
+// release hands an approved login back after its key could not be created.
+func (s *cliLoginStore) release(ctx context.Context, deviceHash string) error {
+	return s.client.Del(ctx, s.claimKey(deviceHash)).Err()
+}
+
+// finish ends an approved login once its key is handed over.
+func (s *cliLoginStore) finish(ctx context.Context, deviceHash string) error {
+	return s.client.Del(ctx, s.loginKey(deviceHash), s.claimKey(deviceHash)).Err()
 }
 
 // NewCLILoginController serves the command-line login. Without Redis its
@@ -304,20 +325,50 @@ func (c *CLILoginController) PollCLILogin(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	login, err = c.logins.take(ctx, deviceHash)
+	if login.Status != oapi.CLILoginApproved {
+		if _, err := c.logins.take(ctx, deviceHash); err != nil {
+			c.writeLoginError(w, err)
+			return
+		}
+		httpjson.Write(w, http.StatusOK, oapi.CLILoginPoll{Status: oapi.CLILoginDeclined})
+		return
+	}
+
+	// One poll at a time creates the key; a concurrent one is told to keep
+	// waiting and finds the login gone once the key is handed over.
+	claimed, err := c.logins.claim(ctx, deviceHash)
 	if err != nil {
 		c.writeLoginError(w, err)
 		return
 	}
-	if login.Status != oapi.CLILoginApproved {
-		httpjson.Write(w, http.StatusOK, oapi.CLILoginPoll{Status: oapi.CLILoginDeclined})
+	if !claimed {
+		httpjson.Write(w, http.StatusOK, oapi.CLILoginPoll{Status: oapi.CLILoginPending})
+		return
+	}
+	// A poll that read the login before another one finished it can claim
+	// right after; finish deletes the login and the claim together, so the
+	// login being gone now is what tells it the key went out already.
+	if _, err := c.logins.load(ctx, deviceHash); err != nil {
+		if err := c.logins.release(context.WithoutCancel(ctx), deviceHash); err != nil {
+			c.logger.Error("failed to release a command-line login", zap.Error(err))
+		}
+		c.writeLoginError(w, err)
 		return
 	}
 
 	key, err := c.mintKey(ctx, login)
 	if err != nil {
+		// The login stays approved, so the tool's next poll tries again.
+		if err := c.logins.release(context.WithoutCancel(ctx), deviceHash); err != nil {
+			c.logger.Error("failed to release a command-line login after a failed key", zap.Error(err))
+		}
 		oapi.WriteProblem(w, err)
 		return
+	}
+	if err := c.logins.finish(context.WithoutCancel(ctx), deviceHash); err != nil {
+		// The key is handed over regardless; the claim keeps other polls out
+		// for cliMintLease, and the login lapses with its TTL.
+		c.logger.Error("failed to end a command-line login after handing out its key", zap.Error(err))
 	}
 	httpjson.Write(w, http.StatusOK, oapi.CLILoginPoll{Status: oapi.CLILoginApproved, Key: key})
 }

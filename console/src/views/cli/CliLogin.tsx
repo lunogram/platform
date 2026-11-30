@@ -163,8 +163,10 @@ export default function CliLogin() {
     }
 
     // The projects listed are the active organization's, so an admin in
-    // several picks the organization first; the code stays, the projects
-    // reload, and a project picked in the other organization is let go of.
+    // several picks the organization first. The active organization scopes
+    // almost everything, so like the workspace switcher this reloads the page
+    // (the code is in the URL) rather than leave the rest of the console with
+    // the previous organization's state.
     const switchOrganization = async (organizationId: string) => {
         setDeciding("switch")
         try {
@@ -173,14 +175,12 @@ export default function CliLogin() {
                     body: { organization_id: organizationId },
                 }),
             )
-            setProjectId("")
-            await load()
+            window.location.reload()
         } catch (err) {
             toast.error(
                 problemDetail(err) ??
                     t("cli_login_switch_failed", "Couldn't switch the organization."),
             )
-        } finally {
             setDeciding(null)
         }
     }
