@@ -20,8 +20,11 @@ export function projectLocalesQuery(projectId: UUID) {
     })
 }
 
+// One empty list while loading, so callers can depend on the result.
+const NO_LOCALES: Locale[] = []
+
 /** @returns the project's locales, shared by every caller through the query cache. */
 export function useProjectLocales(projectId: UUID): Locale[] {
     const { data } = useQuery(projectLocalesQuery(projectId))
-    return data ?? []
+    return data ?? NO_LOCALES
 }

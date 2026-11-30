@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from "react"
+import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Editor, type OnMount } from "@monaco-editor/react"
+import { Editor } from "@monaco-editor/react"
+import type { editor } from "monaco-editor"
 import {
     ChevronDown,
     ChevronUp,
@@ -8,13 +9,50 @@ import {
     AlertTriangle,
     Braces,
     Cog,
+    Languages,
     Undo2,
 } from "lucide-react"
 
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { sameLocale } from "@/lib/messages"
 import { cn } from "@/utils"
 import type { User } from "@/types"
 import { UserSelection } from "../../../UserSelection"
+import type { UseCampaignMessagesResult } from "../hooks/useCampaignMessages"
+import type { MessageIssues } from "../messagesValidation"
+import { TabButton } from "./TabButton"
+
+type DataTab = "props" | "messages"
+
+const JSON_EDITOR_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
+    automaticLayout: true,
+    minimap: { enabled: false },
+    fontSize: 12,
+    lineHeight: 18,
+    scrollBeyondLastLine: false,
+    padding: { top: 8, bottom: 8 },
+    renderLineHighlight: "line",
+    smoothScrolling: true,
+    cursorBlinking: "smooth",
+    cursorSmoothCaretAnimation: "on",
+    guides: { indentation: false },
+    stickyScroll: { enabled: false },
+    tabSize: 2,
+    wordWrap: "on",
+    folding: true,
+    lineNumbers: "on",
+    lineNumbersMinChars: 3,
+    glyphMargin: false,
+    formatOnPaste: true,
+    formatOnType: true,
+}
 
 interface PropsEditorPanelProps {
     /** Current JSON string displayed in the editor */
@@ -35,6 +73,8 @@ interface PropsEditorPanelProps {
     selectedUser: User | null
     /** Called when a user is selected from the dropdown */
     onUserSelect: (user: User) => void
+    /** The campaign's messages and the preview locale */
+    messages: UseCampaignMessagesResult
 }
 
 export function PropsEditorPanel({
@@ -47,44 +87,56 @@ export function PropsEditorPanel({
     projectId,
     selectedUser,
     onUserSelect,
+    messages,
 }: PropsEditorPanelProps) {
     const { t } = useTranslation()
     const [collapsed, setCollapsed] = useState(false)
-    const editorRef = useRef<Parameters<OnMount>[0] | null>(null)
+    const [tab, setTab] = useState<DataTab>("props")
 
-    const handleEditorMount: OnMount = useCallback((editor) => {
-        editorRef.current = editor
-    }, [])
+    const selectTab = (next: DataTab) => {
+        // Clicking the open tab folds the panel, like the header used to.
+        setCollapsed(next === tab ? !collapsed : false)
+        setTab(next)
+    }
 
-    const handleChange = useCallback(
-        (val: string | undefined) => {
-            onChange(val ?? "")
-        },
-        [onChange],
-    )
+    const error = tab === "props" ? validationError : messages.messagesError
 
     return (
         <div className={cn("flex flex-col border-t bg-background", collapsed ? "h-auto" : "h-70")}>
             {/* Header bar */}
             <div className="flex items-center justify-between border-b bg-background px-1">
-                <button
-                    onClick={() => setCollapsed((c) => !c)}
-                    className={cn(
-                        "flex items-center gap-2 px-3 py-2.5 text-sm font-medium transition-all duration-200 cursor-pointer shrink-0",
-                        "border-b-2 -mb-px border-primary text-foreground",
-                    )}
-                >
-                    <Braces className="h-4 w-4" />
-                    <span>props.json</span>
-                    {collapsed ? (
-                        <ChevronUp className="h-3.5 w-3.5 ml-1 text-muted-foreground" />
-                    ) : (
-                        <ChevronDown className="h-3.5 w-3.5 ml-1 text-muted-foreground" />
-                    )}
-                </button>
+                <div className="flex items-center shrink-0">
+                    <TabButton
+                        active={tab === "props"}
+                        onClick={() => selectTab("props")}
+                        icon={<Braces className="h-4 w-4" />}
+                        label="props.json"
+                    />
+                    <TabButton
+                        active={tab === "messages"}
+                        onClick={() => selectTab("messages")}
+                        icon={<Languages className="h-4 w-4" />}
+                        label="messages.json"
+                    />
+                    <button
+                        onClick={() => setCollapsed((c) => !c)}
+                        aria-label={
+                            collapsed
+                                ? t("campaign.template.email.editor.expand", "Expand")
+                                : t("campaign.template.email.editor.collapse", "Collapse")
+                        }
+                        className="p-2 text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                        {collapsed ? (
+                            <ChevronUp className="h-3.5 w-3.5" />
+                        ) : (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                        )}
+                    </button>
+                </div>
 
                 <div className="flex items-center gap-2 pr-2 min-w-0">
-                    {!collapsed && validationError && (
+                    {!collapsed && error && (
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <div className="flex items-center gap-1.5 text-destructive shrink-0">
@@ -98,10 +150,11 @@ export function PropsEditorPanel({
                                 </div>
                             </TooltipTrigger>
                             <TooltipContent side="top" className="max-w-xs">
-                                {validationError}
+                                {error}
                             </TooltipContent>
                         </Tooltip>
                     )}
+                    <PreviewLocaleSelect messages={messages} />
                     <UserSelection
                         projectId={projectId}
                         value={selectedUser}
@@ -112,7 +165,7 @@ export function PropsEditorPanel({
             </div>
 
             {/* Collapsible editor content */}
-            {!collapsed && (
+            {!collapsed && tab === "props" && (
                 <div className="flex-1 min-h-0 relative">
                     {/* Warning banner for extra (non-schema) properties */}
                     {extraProps.length > 0 && (
@@ -129,32 +182,12 @@ export function PropsEditorPanel({
                     )}
 
                     <Editor
+                        key="props"
+                        path="file:///props.json"
                         value={value}
                         defaultLanguage="json"
-                        onChange={handleChange}
-                        onMount={handleEditorMount}
-                        options={{
-                            automaticLayout: true,
-                            minimap: { enabled: false },
-                            fontSize: 12,
-                            lineHeight: 18,
-                            scrollBeyondLastLine: false,
-                            padding: { top: 8, bottom: 8 },
-                            renderLineHighlight: "line",
-                            smoothScrolling: true,
-                            cursorBlinking: "smooth",
-                            cursorSmoothCaretAnimation: "on",
-                            guides: { indentation: false },
-                            stickyScroll: { enabled: false },
-                            tabSize: 2,
-                            wordWrap: "on",
-                            folding: true,
-                            lineNumbers: "on",
-                            lineNumbersMinChars: 3,
-                            glyphMargin: false,
-                            formatOnPaste: true,
-                            formatOnType: true,
-                        }}
+                        onChange={(val) => onChange(val ?? "")}
+                        options={JSON_EDITOR_OPTIONS}
                     />
 
                     {/* Bottom-right status indicator — matches PlainTextEditor pattern */}
@@ -189,6 +222,128 @@ export function PropsEditorPanel({
                     </div>
                 </div>
             )}
+
+            {!collapsed && tab === "messages" && (
+                <div className="flex-1 min-h-0 flex flex-col">
+                    <MessagesBanner error={messages.messagesError} issues={messages.issues} />
+                    <div className="flex-1 min-h-0">
+                        <Editor
+                            key="messages"
+                            path="file:///messages.json"
+                            value={messages.messagesJson}
+                            defaultLanguage="json"
+                            onChange={(val) => messages.handleMessagesJsonChange(val ?? "")}
+                            options={JSON_EDITOR_OPTIONS}
+                        />
+                    </div>
+                </div>
+            )}
+        </div>
+    )
+}
+
+/** Picks the locale the preview resolves messages for. */
+function PreviewLocaleSelect({ messages }: { messages: UseCampaignMessagesResult }) {
+    const { t } = useTranslation()
+    const { projectLocales, previewLocale, setPreviewLocale } = messages
+    if (projectLocales.length === 0) return null
+
+    // The preview user's locale may not be a project locale; still show it.
+    const known = projectLocales.some((l) => sameLocale(l.key, previewLocale))
+    const label = t("campaign.template.email.editor.messages.previewLocale", "Preview locale")
+
+    return (
+        <Select value={previewLocale} onValueChange={setPreviewLocale}>
+            <SelectTrigger
+                aria-label={label}
+                title={label}
+                className="h-8 w-auto gap-1.5 px-2.5 text-xs shrink-0"
+            >
+                <Languages className="h-3.5 w-3.5 opacity-60" />
+                <SelectValue>{previewLocale}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+                {!known && previewLocale && (
+                    <SelectItem value={previewLocale} className="text-xs">
+                        {previewLocale}
+                    </SelectItem>
+                )}
+                {projectLocales.map((locale) => (
+                    <SelectItem key={locale.id} value={locale.key} className="text-xs">
+                        {locale.label}
+                        <span className="ml-1.5 font-mono text-muted-foreground">{locale.key}</span>
+                    </SelectItem>
+                ))}
+            </SelectContent>
+        </Select>
+    )
+}
+
+/** Lists what's wrong with messages.json, in the style of the unknown-props warning. */
+function MessagesBanner({ error, issues }: { error: string | null; issues: MessageIssues }) {
+    const { t } = useTranslation()
+
+    const rows: Array<{ label: string; items: string[] }> = error
+        ? [
+              {
+                  label: t("campaign.template.email.editor.messages.invalid", "Invalid JSON: "),
+                  items: [error],
+              },
+          ]
+        : [
+              {
+                  label: t(
+                      "campaign.template.email.editor.messages.invalidKeys",
+                      "Invalid keys (use lowercase letters, digits and _, grouped with dots): ",
+                  ),
+                  items: issues.invalidKeys,
+              },
+              {
+                  label: t(
+                      "campaign.template.email.editor.messages.unknownLocales",
+                      "Not a project locale: ",
+                  ),
+                  items: issues.unknownLocales,
+              },
+              {
+                  label: t(
+                      "campaign.template.email.editor.messages.undefinedKeys",
+                      "Used in the template but not defined: ",
+                  ),
+                  items: issues.undefinedKeys,
+              },
+              {
+                  label: t(
+                      "campaign.template.email.editor.messages.missingLocales",
+                      "Missing locales, these fall back: ",
+                  ),
+                  items: issues.missingLocales.map(
+                      ({ key, locales }) => `${key} (${locales.join(", ")})`,
+                  ),
+              },
+              {
+                  label: t(
+                      "campaign.template.email.editor.messages.unusedKeys",
+                      "Not used by the template or its fields: ",
+                  ),
+                  items: issues.unusedKeys,
+              },
+          ]
+
+    const shown = rows.filter((row) => row.items.length > 0)
+    if (shown.length === 0) return null
+
+    return (
+        <div className="flex flex-col gap-1 max-h-24 overflow-y-auto px-3 py-2 bg-yellow-50 dark:bg-yellow-950/30 border-b border-yellow-200 dark:border-yellow-800 text-yellow-800 dark:text-yellow-200 text-xs">
+            {shown.map((row) => (
+                <div key={row.label} className="flex items-start gap-2">
+                    <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                    <span>
+                        {row.label}
+                        <span className="font-mono">{row.items.join(", ")}</span>
+                    </span>
+                </div>
+            ))}
         </div>
     )
 }

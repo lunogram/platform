@@ -752,9 +752,13 @@ export interface Campaign {
     transactional?: boolean
     templates: Template[]
     variables: CampaignVariable[]
+    messages?: CampaignMessages
     created_at: string
     updated_at: string
 }
+
+/** A campaign's strings: `{ key: { localeKey: text } }`, read by every template. */
+export type CampaignMessages = Record<string, Record<string, string>>
 
 export type CampaignSendState = "pending" | "sent" | "throttled" | "failed" | "bounced" | "aborted"
 
@@ -798,7 +802,7 @@ export interface BroadcastUser {
 }
 
 export type CampaignUpdateParams = Partial<
-    Pick<Campaign, "name" | "subscription_id" | "transactional" | "variables">
+    Pick<Campaign, "name" | "subscription_id" | "transactional" | "variables" | "messages">
 >
 export type CampaignCreateParams = Pick<
     Campaign,

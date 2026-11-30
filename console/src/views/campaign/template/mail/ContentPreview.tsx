@@ -7,6 +7,7 @@ import { useProjectLocales } from "@/hooks/use-project-locales"
 import { Render } from "@/renderTemplates"
 import { compileEmail } from "./editor/codeEditor/compileEmail"
 import { getSystemPreviewProps } from "./editor/variableScope"
+import { localeChain, resolveLocale, resolveMessages } from "@/lib/messages"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -53,9 +54,16 @@ export function EmailContentPreview({ campaign, form, edit = false }: EmailSetup
         const abortController = new AbortController()
         abortRef.current = abortController
 
+        // Render with the campaign's messages for the user's locale, as a send would.
+        const chain = localeChain(selectedUser?.locale || template.locale, project.locale)
         const previewProps: Record<string, unknown> = {
             ...getSystemPreviewProps(),
             ...(selectedUser ? { user: selectedUser } : {}),
+            locale: resolveLocale(
+                chain,
+                locales.map((l) => l.key),
+            ),
+            messages: resolveMessages(campaign.messages ?? {}, chain),
         }
 
         compileEmail(source, previewProps, abortController.signal)
@@ -75,7 +83,7 @@ export function EmailContentPreview({ campaign, form, edit = false }: EmailSetup
         return () => {
             abortController.abort()
         }
-    }, [source, selectedUser])
+    }, [source, selectedUser, template.locale, project.locale, locales, campaign.messages])
 
     const { subject, from, reply_to: replyTo } = form.watch()
 

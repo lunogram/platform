@@ -355,6 +355,16 @@ export function generatePropsTypeDeclarations(variableGroups: VariableGroup[]): 
         }
     }
 
+    // The renderer adds the campaign's messages for the recipient's locale and `t`.
+    if (!root.has("locale")) props.push("readonly locale: string;")
+    if (!root.has("messages")) props.push("readonly messages: Readonly<Record<string, string>>;")
+    if (!root.has("t")) {
+        props.push(
+            "t(key: string, vars?: Record<string, string | number | boolean | null | undefined>): string;",
+            "t(key: string, vars: Record<string, unknown>): string | Array<string | React.ReactElement>;",
+        )
+    }
+
     // Build the global EmailProps interface
     const propsInterface = `interface EmailProps {\n    ${props.join("\n    ")}\n}`
 

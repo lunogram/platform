@@ -28,6 +28,7 @@ import {
     buildFontAwareTailwindConfig,
 } from "./fontUtils"
 import { cleanStreamingHtml } from "./htmlUtils"
+import { createTranslator } from "@/lib/messages"
 
 interface CompileRequest {
     id: number
@@ -156,13 +157,19 @@ async function compile(
         throw new Error("No default export found. Make sure to export a default function.")
     }
 
-    // 6. Render to HTML
+    // 6. Render to HTML. Like a real send, the template gets `t` built from the
+    // resolved `messages` and the props (JSON can't carry the function).
+    const messages =
+        typeof previewProps.messages === "object" && previewProps.messages !== null
+            ? (previewProps.messages as Record<string, string>)
+            : {}
+    const templateProps = { ...previewProps, t: createTranslator(messages, previewProps) }
     function SafeComponent(props: Record<string, unknown>) {
         return (Component as (p: Record<string, unknown>) => React.ReactElement)(
-            createSafeProps({ ...previewProps, ...props }),
+            createSafeProps({ ...templateProps, ...props }),
         )
     }
-    const element = React.createElement(SafeComponent, previewProps)
+    const element = React.createElement(SafeComponent, templateProps)
     const rawHtml = await render(element)
 
     // 7. Extract font config
