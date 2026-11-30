@@ -137,6 +137,13 @@ describe("new campaign", () => {
             expect(router.state.location.pathname).toBe("/projects/p1/campaigns/c9/templates/t1"),
         )
         expect(toastError).not.toHaveBeenCalled()
+        // The console makes the template itself, so the server must not add a blank one.
+        expect(oapiClient.POST).toHaveBeenCalledWith(
+            "/api/admin/projects/{projectID}/campaigns",
+            expect.objectContaining({
+                body: expect.objectContaining({ create_default_template: false }),
+            }),
+        )
     })
 
     it("shows why the campaign couldn't be created and keeps the form", async () => {

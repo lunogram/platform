@@ -113,6 +113,9 @@ export default function NewCampaign() {
                         transactional: isInbox ? true : data.transactional,
                         subscription_id:
                             isInbox || data.transactional ? undefined : data.subscription_id,
+                        // The editor creates the template below; a server default
+                        // would be a second, blank one in the same locale.
+                        create_default_template: false,
                     },
                 }),
             )

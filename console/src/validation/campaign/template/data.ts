@@ -13,6 +13,9 @@ export const emailTemplateDataSchema = z.object({
         })
         .default({ name: "", address: "" }),
     subject: z.string().default(""),
+    /** The body of a template written without React source, such as one created through the API. */
+    html: z.string().optional(),
+    text: z.string().optional(),
     cc: z.string().optional(),
     bcc: z.string().optional(),
     reply_to: z.string().optional(),

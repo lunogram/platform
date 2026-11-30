@@ -28,6 +28,11 @@ describe("template data", () => {
         expect(knownTemplateData("email", data)).toEqual(data)
     })
 
+    it("keeps the body of an email template without React source", () => {
+        const data = { subject: "Hi", html: "<p>Hello</p>", text: "Hello" }
+        expect(knownTemplateData("email", data)).toEqual(data)
+    })
+
     it("starts new templates with only keys the backend reads", () => {
         expect(defaultTemplateData("push")).toEqual({ title: "", body: "" })
         expect(Object.keys(defaultTemplateData("email"))).toEqual(["from", "subject"])
