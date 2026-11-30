@@ -89,3 +89,47 @@ func TestUnarchiveCampaign(t *testing.T) {
 	err = db.UnarchiveCampaign(ctx, projectID, uuid.New())
 	require.ErrorIs(t, err, store.ErrNoRows)
 }
+
+func TestUpdateCampaignMessages(t *testing.T) {
+	t.Parallel()
+
+	db := NewContainerStore(t)
+	ctx := context.Background()
+	projectID := createCampaignTestProject(t, ctx, db)
+
+	campaignID, err := db.CreateCampaign(ctx, Campaign{ProjectID: projectID, Name: "Localized", Channel: "email"})
+	require.NoError(t, err)
+
+	// A new campaign starts with an empty map.
+	campaign, err := db.GetCampaign(ctx, projectID, campaignID)
+	require.NoError(t, err)
+	require.Empty(t, campaign.Messages.Data)
+	require.NotNil(t, campaign.OAPI().Messages)
+
+	messages := CampaignMessages{"subject": {"en": "Welcome", "nl": "Welkom"}}
+	require.NoError(t, db.UpdateCampaign(ctx, projectID, campaignID, CampaignUpdate{
+		Messages: &store.JSONB[CampaignMessages]{Data: messages},
+	}))
+
+	campaign, err = db.GetCampaign(ctx, projectID, campaignID)
+	require.NoError(t, err)
+	require.Equal(t, messages, campaign.Messages.Data)
+
+	// Omitting messages keeps the stored ones.
+	name := "Renamed"
+	require.NoError(t, db.UpdateCampaign(ctx, projectID, campaignID, CampaignUpdate{Name: &name}))
+
+	list, _, err := db.ListCampaigns(ctx, projectID, store.Pagination{Limit: 10}, "", false)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	require.Equal(t, messages, list[0].Messages.Data)
+
+	// An empty map replaces the stored one.
+	require.NoError(t, db.UpdateCampaign(ctx, projectID, campaignID, CampaignUpdate{
+		Messages: &store.JSONB[CampaignMessages]{Data: CampaignMessages{}},
+	}))
+
+	campaign, err = db.GetCampaign(ctx, projectID, campaignID)
+	require.NoError(t, err)
+	require.Empty(t, campaign.Messages.Data)
+}

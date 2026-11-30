@@ -11,6 +11,7 @@ import (
 	"github.com/lunogram/platform/internal/http/json"
 	"github.com/lunogram/platform/internal/http/problem"
 	"github.com/lunogram/platform/internal/rbac"
+	"github.com/lunogram/platform/internal/render"
 	"github.com/lunogram/platform/internal/store"
 	"github.com/lunogram/platform/internal/store/management"
 
@@ -279,6 +280,15 @@ func (srv *CampaignsController) UpdateCampaign(w http.ResponseWriter, r *http.Re
 		}
 	}
 
+	if body.Messages != nil {
+		messages := management.CampaignMessages(*body.Messages)
+		if err := render.ValidateMessages(messages); err != nil {
+			oapi.WriteProblem(w, problem.ErrBadRequest(problem.Describe(err.Error())))
+			return
+		}
+		updated.Messages = &store.JSONB[management.CampaignMessages]{Data: messages}
+	}
+
 	err = srv.mgmt.UpdateCampaign(ctx, projectID, campaignID, updated)
 	if err != nil {
 		logger.Error("failed to update campaign", zap.Error(err))
@@ -405,6 +415,16 @@ func (srv *CampaignsController) DuplicateCampaign(w http.ResponseWriter, r *http
 	})
 	if err != nil {
 		logger.Error("failed to create duplicated campaign", zap.Error(err))
+		oapi.WriteProblem(w, err)
+		return
+	}
+
+	// The duplicated templates read their strings from the messages.
+	err = campaigns.UpdateCampaign(ctx, projectID, newCampaignID, management.CampaignUpdate{
+		Messages: &campaign.Messages,
+	})
+	if err != nil {
+		logger.Error("failed to copy campaign messages", zap.Error(err))
 		oapi.WriteProblem(w, err)
 		return
 	}

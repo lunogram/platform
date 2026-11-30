@@ -1,0 +1,68 @@
+---
+title: Localization
+description: One template per campaign, with its strings translated per locale
+---
+
+A campaign keeps its words apart from its design: one template, and **messages**, the campaign's strings by key and locale. Lunogram picks each recipient's strings when it sends, so a layout fix is made once and every language gets it.
+
+## Messages
+
+Messages are a JSON object: each key holds the string in each of your project's locales.
+
+```json
+{
+  "subject": {
+    "en": "Welcome, {user.data.first_name}",
+    "nl": "Welkom, {user.data.first_name}"
+  },
+  "cta": {
+    "en": "Open your account",
+    "nl": "Open je account"
+  },
+  "manage": {
+    "en": "Your sign-ups, to change or cancel: {url}",
+    "nl": "Je aanmeldingen, om te wijzigen of af te melden: {url}"
+  }
+}
+```
+
+- **Keys** are lowercase words with `_`, grouped with dots if you like: `subject`, `footer.line`.
+- **Locales** are your project's locale keys (Settings → Locales).
+- **Placeholders** are `{name}`. A placeholder is filled from the values you pass where the string is used, else from the send's data: `{campaign.order_number}`, `{user.data.first_name}`, `{user.email}`. Write whole sentences with placeholders rather than gluing pieces together: word order differs between languages.
+
+In the code editor, edit them in the **`messages.json`** tab of the data panel, next to `props.json`. The panel's locale picker sets the language the preview shows; the tab warns about strings missing a locale, keys the template uses but doesn't define, and keys nothing uses.
+
+## Using them
+
+A React Email template receives `t`:
+
+```tsx
+function Email({ user, campaign, t }) {
+  return (
+    <Html>
+      <Body>
+        <Preview>{t("preview")}</Preview>
+        <Button href={campaign.account_url}>{t("cta")}</Button>
+        <Text>{t("manage", { url: <Link href={campaign.account_url}>{campaign.account_url}</Link> })}</Text>
+      </Body>
+    </Html>
+  )
+}
+
+export default Email
+```
+
+- `t(key)` returns the string for the recipient's locale, with its placeholders filled.
+- `t(key, values)` fills placeholders from `values` first. A value may be an element (a link, bold text): the string then comes back as parts JSX renders in place.
+- A key without a string returns the key itself, so a missing string shows in the preview instead of disappearing.
+- The template also receives `locale` (the language it is rendered in) and `messages` (the resolved strings).
+
+Fields that use Liquid, such as the subject and preheader, read the same strings with their placeholders filled: `{{ messages.subject }}`. A key with dots is read with brackets: `{{ messages["footer.line"] }}`.
+
+## Which language a recipient gets
+
+For a recipient with locale `nl-BE`, each string comes from the first locale it has in this order: `nl-BE`, then `nl`, then your project's default locale. Templates are chosen the same way.
+
+## A template per locale
+
+Messages cover most campaigns. When one language needs a different layout, add a template for that locale: it is used for that locale's recipients, and still receives `t` and the campaign's messages.

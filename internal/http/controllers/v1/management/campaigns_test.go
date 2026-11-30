@@ -372,6 +372,34 @@ func TestUpdateCampaign(t *testing.T) {
 			},
 			code: 400,
 		},
+		"saves messages": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessages{"footer.line": {"en": "Bye", "nl": "Doei"}},
+			},
+			code: 200,
+			assert: func(t *testing.T) {
+				t.Helper()
+
+				updated, err := campaignsStore.GetCampaign(ctx, projectID, campaignID)
+				require.NoError(t, err)
+				require.Equal(t, management.CampaignMessages{"footer.line": {"en": "Bye", "nl": "Doei"}}, updated.Messages.Data)
+			},
+		},
+		"rejects invalid message key": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessages{"Footer-Line": {"en": "Bye"}},
+			},
+			code: 400,
+		},
+		"rejects empty message locale": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessages{"subject": {"": "Hi"}},
+			},
+			code: 400,
+		},
 		"not found": {
 			id:   uuid.Nil,
 			body: oapi.UpdateCampaignJSONRequestBody{Name: ptr.To("Updated Name")},

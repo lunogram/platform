@@ -1,7 +1,8 @@
 {
   "tasks": {
     "start": "deno run --allow-net=nats:4222 --allow-env=NATS_URL main.ts",
-    "dev": "deno run --watch --allow-net --allow-env main.ts"
+    "dev": "deno run --watch --allow-net --allow-env main.ts",
+    "test": "deno test --no-check --allow-env"
   },
   "imports": {
     "@nats-io/nats-core": "jsr:@nats-io/nats-core@^3",

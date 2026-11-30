@@ -128,6 +128,23 @@ func (s *LocalesStore) GetLocale(ctx context.Context, projectID uuid.UUID, local
 	return &locale, nil
 }
 
+// ListLocaleKeys returns the keys of every locale of the project.
+func (s *LocalesStore) ListLocaleKeys(ctx context.Context, projectID uuid.UUID) ([]string, error) {
+	query := `
+	SELECT key
+	FROM locales
+	WHERE project_id = $1
+	ORDER BY key`
+
+	var keys []string
+	err := s.db.SelectContext(ctx, &keys, query, projectID)
+	if err != nil {
+		return nil, err
+	}
+
+	return keys, nil
+}
+
 func (s *LocalesStore) DeleteLocale(ctx context.Context, projectID, localeID uuid.UUID) error {
 	query := `
 	DELETE FROM locales

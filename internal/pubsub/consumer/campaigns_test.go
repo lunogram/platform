@@ -244,3 +244,39 @@ func TestRenderCampaignWithoutTemplatesIsPermanent(t *testing.T) {
 	require.Error(t, err)
 	require.True(t, IsPermanent(err))
 }
+
+func TestSelectTemplate(t *testing.T) {
+	t.Parallel()
+
+	en := management.Template{ID: uuid.New(), Locale: "en"}
+	nl := management.Template{ID: uuid.New(), Locale: "nl"}
+	nlBE := management.Template{ID: uuid.New(), Locale: "nl-BE"}
+	de := management.Template{ID: uuid.New(), Locale: "de"}
+
+	tests := map[string]struct {
+		templates  management.Templates
+		userLocale *string
+		project    *management.Project
+		expected   management.Template
+	}{
+		"single template":         {management.Templates{de}, ptr.To("nl"), &management.Project{Locale: "en"}, de},
+		"exact locale":            {management.Templates{en, nl, nlBE}, ptr.To("nl-BE"), &management.Project{Locale: "en"}, nlBE},
+		"base language":           {management.Templates{en, nl}, ptr.To("nl-NL"), &management.Project{Locale: "en"}, nl},
+		"case-insensitive":        {management.Templates{en, nlBE}, ptr.To("NL-be"), &management.Project{Locale: "en"}, nlBE},
+		"project default":         {management.Templates{nl, en}, ptr.To("fr"), &management.Project{Locale: "en"}, en},
+		"project default base":    {management.Templates{nl, en}, nil, &management.Project{Locale: "en-GB"}, en},
+		"no user locale":          {management.Templates{nl, en}, nil, &management.Project{Locale: "en"}, en},
+		"first template fallback": {management.Templates{de, nl}, ptr.To("fr"), &management.Project{Locale: "en"}, de},
+		"no project":              {management.Templates{de, nl}, ptr.To("nl"), nil, nl},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			user := &subjects.User{ID: uuid.New(), Locale: test.userLocale}
+			chain := campaignLocaleChain(user, test.project)
+			require.Equal(t, test.expected.ID, selectTemplate(test.templates, chain).ID)
+		})
+	}
+}

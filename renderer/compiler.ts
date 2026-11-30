@@ -111,10 +111,93 @@ export async function renderTemplate(
     );
   }
 
-  // Render with props
-  const element = React.createElement(Component, props);
+  // Render with props. Templates translate with t(key, vars), built from the
+  // resolved messages the backend sends alongside the other props.
+  const messages = isRecord(props.messages) ? props.messages : {};
+  const element = React.createElement(Component, {
+    ...props,
+    messages,
+    t: createTranslator(messages, props),
+  });
   const html = await render(element);
   const plainText = await render(element, { plainText: true });
 
   return { html, plainText };
+}
+
+/** Matches `{path}` placeholders; identical to the backend's pattern. */
+const PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\}/g;
+
+/**
+ * Translates a message key. Returns a string, or an array of strings and
+ * React elements when a placeholder is filled with an element.
+ */
+export type Translate = (
+  key: string,
+  vars?: Record<string, unknown>,
+) => string | Array<string | React.ReactElement>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Looks up a dot-separated path through plain objects; else undefined. */
+function lookupPath(context: Record<string, unknown>, path: string): unknown {
+  let current: unknown = context;
+  for (const segment of path.split(".")) {
+    if (!isRecord(current) || !Object.hasOwn(current, segment)) {
+      return undefined;
+    }
+    current = current[segment];
+  }
+  return current;
+}
+
+/**
+ * Builds t(key, vars) for a template. A missing key returns the key itself.
+ * Each `{path}` placeholder takes vars[path] when path is an own key of vars,
+ * else the dot-separated path looked up in props; null and missing values
+ * become "".
+ */
+export function createTranslator(
+  messages: Record<string, unknown>,
+  props: Record<string, unknown>,
+): Translate {
+  return (key, vars) => {
+    const message = Object.hasOwn(messages, key) ? messages[key] : undefined;
+    if (typeof message !== "string") {
+      return key;
+    }
+
+    const parts: Array<string | React.ReactElement> = [];
+    let text = "";
+    let last = 0;
+    let hasElement = false;
+
+    for (const match of message.matchAll(PLACEHOLDER)) {
+      text += message.slice(last, match.index);
+      last = match.index + match[0].length;
+
+      const name = match[1];
+      const value = vars && Object.hasOwn(vars, name)
+        ? vars[name]
+        : lookupPath(props, name);
+
+      if (React.isValidElement(value)) {
+        if (text) parts.push(text);
+        text = "";
+        parts.push(React.cloneElement(value, { key: String(parts.length) }));
+        hasElement = true;
+      } else {
+        text += value === null || value === undefined ? "" : String(value);
+      }
+    }
+    text += message.slice(last);
+
+    if (!hasElement) {
+      return text;
+    }
+    if (text) parts.push(text);
+    return parts;
+  };
 }
