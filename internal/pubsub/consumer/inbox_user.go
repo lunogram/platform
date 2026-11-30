@@ -279,7 +279,8 @@ func (h *UserInboxHandler) Dispatch() HandlerFunc {
 			},
 		}
 
-		if _, err := providerModule.Send(ctx, request); err != nil {
+		resp, err := providerModule.Send(ctx, request)
+		if err != nil {
 			logger.Error("failed to send push inbox dispatch via provider", zap.Error(err))
 			var providerErr *wasmProviders.ProviderError
 			if errors.As(err, &providerErr) && providerErr.IsPermanent() {
@@ -287,6 +288,8 @@ func (h *UserInboxHandler) Dispatch() HandlerFunc {
 			}
 			return err
 		}
+
+		h.recordProviderMessage(ctx, logger, providerModule, h.providerMessages.RecordUserProviderMessage, event.ProjectID, event.ProviderID, event.InboxMessageID, resp)
 
 		// Mark the inbox message as sent and publish the lifecycle event.
 		// The idempotent guard (sent_at IS NULL) ensures we fire only once

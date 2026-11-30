@@ -258,7 +258,8 @@ func (h *OrganizationInboxHandler) Dispatch() HandlerFunc {
 			},
 		}
 
-		if _, err := providerModule.Send(ctx, request); err != nil {
+		resp, err := providerModule.Send(ctx, request)
+		if err != nil {
 			logger.Error("failed to send push inbox dispatch via provider", zap.Error(err))
 			var providerErr *wasmProviders.ProviderError
 			if errors.As(err, &providerErr) && providerErr.IsPermanent() {
@@ -266,6 +267,8 @@ func (h *OrganizationInboxHandler) Dispatch() HandlerFunc {
 			}
 			return err
 		}
+
+		h.recordProviderMessage(ctx, logger, providerModule, h.providerMessages.RecordOrganizationProviderMessage, event.ProjectID, event.ProviderID, event.InboxMessageID, resp)
 
 		marked, err := h.usrs.InboxStore.MarkOrganizationInboxMessageSent(ctx, event.InboxMessageID)
 		if err != nil {
