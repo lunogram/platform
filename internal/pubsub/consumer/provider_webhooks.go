@@ -27,17 +27,23 @@ var ProviderWebhooksMaxDeliver = DefaultMaxDeliver
 var errProviderMessageUnresolved = errors.New("provider message ID not recorded yet")
 
 // ProviderMessagesHandler records the mapping from the ID a provider returned
-// for a send to the inbox message it delivered.
+// for a send to the inbox message it delivered. A storage failure is retried
+// after the DefaultBackOff delay, so a short outage cannot use up the
+// deliveries.
 func ProviderMessagesHandler(logger *zap.Logger, usrs *subjects.State) HandlerFunc {
-	return func(ctx context.Context, msg jetstream.Msg) error {
+	return WithDelayedRetry(func(ctx context.Context, msg jetstream.Msg) error {
 		var mapping schemas.ProviderMessageSent
 		if err := json.Unmarshal(msg.Data(), &mapping); err != nil {
 			logger.Error("failed to unmarshal provider message mapping", zap.Error(err))
 			return Permanent(err)
 		}
 
-		return recordProviderMessage(ctx, usrs, mapping)
-	}
+		if err := recordProviderMessage(ctx, usrs, mapping); err != nil {
+			logger.Error("failed to record provider message ID", zap.Error(err), zap.String("provider_message_id", mapping.ProviderMessageID))
+			return err
+		}
+		return nil
+	})
 }
 
 func recordProviderMessage(ctx context.Context, usrs *subjects.State, mapping schemas.ProviderMessageSent) error {
@@ -55,24 +61,20 @@ func recordProviderMessage(ctx context.Context, usrs *subjects.State, mapping sc
 
 // ProviderWebhooksHandler consumes provider webhook events, correlates each
 // with the inbox message it reports on, and records it as an event of that
-// message's user or organization.
+// message's user or organization. Failures are retried after the
+// DefaultBackOff delay.
 func ProviderWebhooksHandler(logger *zap.Logger, usrs *subjects.State, pub pubsub.Publisher) HandlerFunc {
 	h := &providerWebhooks{logger: logger, usrs: usrs, pub: pub}
 
-	return func(ctx context.Context, msg jetstream.Msg) error {
+	return WithDelayedRetry(func(ctx context.Context, msg jetstream.Msg) error {
 		var event schemas.ProviderWebhookEvent
 		if err := json.Unmarshal(msg.Data(), &event); err != nil {
 			logger.Error("failed to unmarshal provider webhook event", zap.Error(err))
 			return Permanent(err)
 		}
 
-		delivery := 1
-		if meta, err := msg.Metadata(); err == nil {
-			delivery = int(meta.NumDelivered)
-		}
-
-		return h.handle(ctx, event, delivery)
-	}
+		return h.handle(ctx, event, deliveryCount(msg))
+	})
 }
 
 type providerWebhooks struct {
@@ -105,7 +107,7 @@ func (h *providerWebhooks) handle(ctx context.Context, event schemas.ProviderWeb
 				logger.Warn("dropping provider webhook event for an unknown provider message ID")
 				return nil
 			}
-			return RetryAfter(errProviderMessageUnresolved, DefaultBackOff[min(delivery, len(DefaultBackOff))-1])
+			return RetryAfter(errProviderMessageUnresolved, backOffDelay(delivery))
 		}
 		if err != nil {
 			return fmt.Errorf("lookup provider message: %w", err)
