@@ -22,27 +22,30 @@ export function ListRuleSection({
     onDirtyChange,
 }: ListRuleSectionProps) {
     const { t } = useTranslation()
-    // Display draft_rule if available, otherwise fall back to published rule
-    const displayRule = list.draft_rule ?? list.rule
-    const [rule, setRule] = useState<Rule | null>(displayRule)
-    const [hasLocalEdits, setHasLocalEdits] = useState(false)
+    // Display draft_rule if available, otherwise fall back to published rule.
+    // Only unsaved edits are kept here; without any, the editor shows the list
+    // as cached, so it follows a refetch.
+    const savedRule = list.draft_rule ?? list.rule
+    const [edited, setEdited] = useState<Rule | null>(null)
+    const rule = edited ?? savedRule
+    const hasLocalEdits = edited !== null
     const onSetRule = (rule: Rule) => {
-        setRule(rule)
-        setHasLocalEdits(true)
+        setEdited(rule)
         onDirtyChange?.(true)
     }
 
-    // The latest rule, to tell whether it was edited again while a save ran.
-    const ruleRef = useRef(rule)
-    ruleRef.current = rule
+    // The latest edits, to tell whether the rule was edited again while a save ran.
+    const editedRef = useRef(edited)
+    editedRef.current = edited
 
     const save = async () => {
         if (!rule) return
+        const submitted = edited
         const saved = await onRuleSave(rule)
         // A failed save keeps the edits, and the page keeps blocking navigation.
-        if (!saved || ruleRef.current !== rule) return
-        setRule(saved.draft_rule ?? saved.rule)
-        setHasLocalEdits(false)
+        // The saved list is cached by now, so clearing the edits shows it.
+        if (!saved || editedRef.current !== submitted) return
+        setEdited(null)
         onDirtyChange?.(false)
     }
 

@@ -25,16 +25,19 @@ export default function OrganizationDetailAttrs() {
     const isDirty = edited !== null && JSON.stringify(edited) !== JSON.stringify(savedData)
     const isSaving = updateOrganization.isPending
 
-    const handleSave = () =>
+    const handleSave = () => {
+        const submitted = edited
         updateOrganization.mutate(
             { data },
             {
                 onSuccess: () => {
-                    setEdited(null)
+                    // Edits made while the save ran are kept, still unsaved.
+                    setEdited((current) => (current === submitted ? null : current))
                     toast.success(t("save_success", "Attributes saved successfully"))
                 },
             },
         )
+    }
 
     return (
         <div className="space-y-8">

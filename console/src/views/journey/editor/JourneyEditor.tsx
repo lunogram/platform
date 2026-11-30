@@ -185,8 +185,9 @@ function JourneyEditorView() {
 
     // The canvas is filled once; later refetches must not overwrite edits. A
     // cached copy older than the stale time is only used once it was refetched,
-    // so the editor never starts from steps someone else has since changed.
-    const stepsReady = !!steps.data && (!steps.isStale || steps.isFetchedAfterMount)
+    // so the editor never starts from steps someone else has since changed. A
+    // failed refetch leaves the query in error, so Retry stays visible.
+    const stepsReady = steps.isSuccess && (!steps.isStale || steps.isFetchedAfterMount)
     useEffect(() => {
         if (stepsLoaded || !stepsReady || !steps.data) return
         const { edges, nodes } = stepsToNodes(steps.data, nodeActions)
