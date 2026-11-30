@@ -214,19 +214,44 @@ func (s *cliLoginStore) take(ctx context.Context, deviceHash string) (cliLogin, 
 	return login, nil
 }
 
-// claim reserves an approved login for the one poll that creates its key.
-func (s *cliLoginStore) claim(ctx context.Context, deviceHash string) (bool, error) {
-	return s.client.SetNX(ctx, s.claimKey(deviceHash), 1, cliMintLease).Result()
+// cliOwnedRelease and cliOwnedFinish act only for the poll holding the claim,
+// so a poll that outlived its lease can't touch the claim of the one after it.
+var (
+	cliOwnedRelease = goredis.NewScript(`
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+  return redis.call("DEL", KEYS[1])
+end
+return 0`)
+	cliOwnedFinish = goredis.NewScript(`
+if redis.call("GET", KEYS[2]) == ARGV[1] then
+  redis.call("DEL", KEYS[1], KEYS[2])
+  return 1
+end
+return 0`)
+)
+
+// claim reserves an approved login for the one poll that creates its key, and
+// returns the token that proves the claim is that poll's.
+func (s *cliLoginStore) claim(ctx context.Context, deviceHash string) (string, bool, error) {
+	token, err := sso.NewOpaqueValue()
+	if err != nil {
+		return "", false, err
+	}
+	claimed, err := s.client.SetNX(ctx, s.claimKey(deviceHash), token, cliMintLease).Result()
+	return token, claimed, err
 }
 
 // release hands an approved login back after its key could not be created.
-func (s *cliLoginStore) release(ctx context.Context, deviceHash string) error {
-	return s.client.Del(ctx, s.claimKey(deviceHash)).Err()
+func (s *cliLoginStore) release(ctx context.Context, deviceHash, token string) error {
+	return cliOwnedRelease.Run(ctx, s.client, []string{s.claimKey(deviceHash)}, token).Err()
 }
 
-// finish ends an approved login once its key is handed over.
-func (s *cliLoginStore) finish(ctx context.Context, deviceHash string) error {
-	return s.client.Del(ctx, s.loginKey(deviceHash), s.claimKey(deviceHash)).Err()
+// finish ends an approved login, if the claim is still the caller's. Only then
+// may its key go out: false means the lease ran out and another poll may be
+// making a key of its own.
+func (s *cliLoginStore) finish(ctx context.Context, deviceHash, token string) (bool, error) {
+	done, err := cliOwnedFinish.Run(ctx, s.client, []string{s.loginKey(deviceHash), s.claimKey(deviceHash)}, token).Int()
+	return done == 1, err
 }
 
 // NewCLILoginController serves the command-line login. Without Redis its
@@ -336,7 +361,7 @@ func (c *CLILoginController) PollCLILogin(w http.ResponseWriter, r *http.Request
 
 	// One poll at a time creates the key; a concurrent one is told to keep
 	// waiting and finds the login gone once the key is handed over.
-	claimed, err := c.logins.claim(ctx, deviceHash)
+	token, claimed, err := c.logins.claim(ctx, deviceHash)
 	if err != nil {
 		c.writeLoginError(w, err)
 		return
@@ -345,30 +370,45 @@ func (c *CLILoginController) PollCLILogin(w http.ResponseWriter, r *http.Request
 		httpjson.Write(w, http.StatusOK, oapi.CLILoginPoll{Status: oapi.CLILoginPending})
 		return
 	}
+	// Holding a claim, the poll runs to the end even if the tool hangs up:
+	// a key made must be either handed over or withdrawn.
+	ctx = context.WithoutCancel(ctx)
+	release := func() {
+		if err := c.logins.release(ctx, deviceHash, token); err != nil {
+			c.logger.Error("failed to release a command-line login", zap.Error(err))
+		}
+	}
+
 	// A poll that read the login before another one finished it can claim
 	// right after; finish deletes the login and the claim together, so the
 	// login being gone now is what tells it the key went out already.
 	if _, err := c.logins.load(ctx, deviceHash); err != nil {
-		if err := c.logins.release(context.WithoutCancel(ctx), deviceHash); err != nil {
-			c.logger.Error("failed to release a command-line login", zap.Error(err))
-		}
+		release()
 		c.writeLoginError(w, err)
 		return
 	}
 
-	key, err := c.mintKey(ctx, login)
+	key, methodID, err := c.mintKey(ctx, login)
 	if err != nil {
 		// The login stays approved, so the tool's next poll tries again.
-		if err := c.logins.release(context.WithoutCancel(ctx), deviceHash); err != nil {
-			c.logger.Error("failed to release a command-line login after a failed key", zap.Error(err))
-		}
+		release()
 		oapi.WriteProblem(w, err)
 		return
 	}
-	if err := c.logins.finish(context.WithoutCancel(ctx), deviceHash); err != nil {
-		// The key is handed over regardless; the claim keeps other polls out
-		// for cliMintLease, and the login lapses with its TTL.
-		c.logger.Error("failed to end a command-line login after handing out its key", zap.Error(err))
+
+	// The key goes out only once the login is recorded as finished. Otherwise
+	// it is withdrawn: this poll's lease ran out and another may be making its
+	// own, or the login would stay approved and could be collected again.
+	done, err := c.logins.finish(ctx, deviceHash, token)
+	if err != nil || !done {
+		c.revokeKey(ctx, key.ProjectId, methodID)
+		if err != nil {
+			release()
+			c.writeLoginError(w, err)
+			return
+		}
+		httpjson.Write(w, http.StatusOK, oapi.CLILoginPoll{Status: oapi.CLILoginPending})
+		return
 	}
 	httpjson.Write(w, http.StatusOK, oapi.CLILoginPoll{Status: oapi.CLILoginApproved, Key: key})
 }
@@ -471,16 +511,16 @@ func (c *CLILoginController) DeclineCLILogin(w http.ResponseWriter, r *http.Requ
 }
 
 // mintKey creates the editor API key an approved login grants.
-func (c *CLILoginController) mintKey(ctx context.Context, login cliLogin) (*oapi.CLILoginKey, error) {
+func (c *CLILoginController) mintKey(ctx context.Context, login cliLogin) (*oapi.CLILoginKey, uuid.UUID, error) {
 	logger := c.logger.With(zap.Stringer("project_id", login.ProjectID))
 
 	project, err := c.store.GetProjectInOrganization(ctx, login.ProjectID, login.OrganizationID, nil)
 	if errors.Is(err, store.ErrNoRows) {
-		return nil, problem.ErrNotFound(problem.Describe("the project was deleted before the login finished"))
+		return nil, uuid.Nil, problem.ErrNotFound(problem.Describe("the project was deleted before the login finished"))
 	}
 	if err != nil {
 		logger.Error("failed to load project for a command-line login", zap.Error(err))
-		return nil, err
+		return nil, uuid.Nil, err
 	}
 
 	description := "Created by a command-line login, approved by " + login.ApprovedBy
@@ -493,7 +533,7 @@ func (c *CLILoginController) mintKey(ctx context.Context, login cliLogin) (*oapi
 	})
 	if err != nil {
 		logger.Error("failed to create the API key for a command-line login", zap.Error(err))
-		return nil, err
+		return nil, uuid.Nil, err
 	}
 
 	// As in CreateAuthMethod: never leave a usable credential without its
@@ -503,7 +543,7 @@ func (c *CLILoginController) mintKey(ctx context.Context, login cliLogin) (*oapi
 		if delErr := c.store.DeleteAuthMethod(ctx, project.ID, method.ID); delErr != nil {
 			logger.Error("failed to roll back a command-line login key", zap.Stringer("method_id", method.ID), zap.Error(delErr))
 		}
-		return nil, err
+		return nil, uuid.Nil, err
 	}
 
 	logger.Info("command-line login key created", zap.Stringer("method_id", method.ID))
@@ -513,7 +553,18 @@ func (c *CLILoginController) mintKey(ctx context.Context, login cliLogin) (*oapi
 		ProjectName:    project.Name,
 		OrganizationId: login.OrganizationID,
 		Role:           oapi.ProjectRoleEditor,
-	}, nil
+	}, method.ID, nil
+}
+
+// revokeKey withdraws a key that was made but must not go out.
+func (c *CLILoginController) revokeKey(ctx context.Context, projectID, methodID uuid.UUID) {
+	logger := c.logger.With(zap.Stringer("project_id", projectID), zap.Stringer("method_id", methodID))
+	if err := access.DeprovisionApiKey(ctx, c.engine, methodID, projectID, rbac.ProjectEditor); err != nil {
+		logger.Error("failed to deprovision a withdrawn command-line login key", zap.Error(err))
+	}
+	if err := c.store.DeleteAuthMethod(ctx, projectID, methodID); err != nil {
+		logger.Error("failed to delete a withdrawn command-line login key", zap.Error(err))
+	}
 }
 
 func (c *CLILoginController) available(w http.ResponseWriter) bool {

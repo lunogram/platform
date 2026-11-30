@@ -182,7 +182,7 @@ func TestCLILoginKeyIsMadeByOnePollAtATime(t *testing.T) {
 
 	// another poll is creating the key
 	deviceHash := hashDeviceToken(started.DeviceToken)
-	claimed, err := e.controller.logins.claim(t.Context(), deviceHash)
+	token, claimed, err := e.controller.logins.claim(t.Context(), deviceHash)
 	require.NoError(t, err)
 	require.True(t, claimed)
 
@@ -191,10 +191,47 @@ func TestCLILoginKeyIsMadeByOnePollAtATime(t *testing.T) {
 	assert.Equal(t, oapi.CLILoginPending, polled.Status, "a second poll must not make a second key")
 
 	// that poll failed and let go: the next one makes the key
-	require.NoError(t, e.controller.logins.release(t.Context(), deviceHash))
+	require.NoError(t, e.controller.logins.release(t.Context(), deviceHash, token))
 	status, polled = e.poll(t, started.DeviceToken)
 	require.Equal(t, http.StatusOK, status)
 	assert.Equal(t, oapi.CLILoginApproved, polled.Status)
+}
+
+// A poll that outlives its lease must not hand out its key, nor touch the
+// claim of the poll that took over.
+func TestCLILoginClaimBelongsToItsPoll(t *testing.T) {
+	t.Parallel()
+	e := newCLILoginEnv(t, "admin", true)
+	started := e.start(t)
+	require.Equal(t, http.StatusNoContent, e.approve(t, e.admin, started.UserCode, e.projectID))
+
+	ctx := t.Context()
+	logins := e.controller.logins
+	deviceHash := hashDeviceToken(started.DeviceToken)
+	stalled, claimed, err := logins.claim(ctx, deviceHash)
+	require.NoError(t, err)
+	require.True(t, claimed)
+
+	// its lease runs out, and the next poll claims
+	require.NoError(t, logins.client.Del(ctx, logins.claimKey(deviceHash)).Err())
+	current, claimed, err := logins.claim(ctx, deviceHash)
+	require.NoError(t, err)
+	require.True(t, claimed)
+
+	done, err := logins.finish(ctx, deviceHash, stalled)
+	require.NoError(t, err)
+	assert.False(t, done, "the stalled poll must withdraw its key")
+	require.NoError(t, logins.release(ctx, deviceHash, stalled))
+
+	_, claimed, err = logins.claim(ctx, deviceHash)
+	require.NoError(t, err)
+	assert.False(t, claimed, "the current poll still holds its claim")
+
+	done, err = logins.finish(ctx, deviceHash, current)
+	require.NoError(t, err)
+	assert.True(t, done)
+	status, _ := e.poll(t, started.DeviceToken)
+	assert.Equal(t, http.StatusNotFound, status, "finished: nothing left to collect")
 }
 
 func TestCLILoginDeclined(t *testing.T) {
