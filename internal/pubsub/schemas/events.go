@@ -670,6 +670,21 @@ func ProvidersWebhook(projectID uuid.UUID) Subject {
 	return Subject(fmt.Sprintf("providers.webhooks.%s", projectID))
 }
 
+// ProviderMessageSent maps the ID a provider returned for a send to the inbox
+// message it delivered. Exactly one of the inbox message IDs is set.
+type ProviderMessageSent struct {
+	ProjectID                  uuid.UUID `json:"project_id"`
+	ProviderID                 uuid.UUID `json:"provider_id"`
+	ProviderMessageID          string    `json:"provider_message_id"`
+	UserInboxMessageID         uuid.UUID `json:"user_inbox_message_id,omitempty"`
+	OrganizationInboxMessageID uuid.UUID `json:"organization_inbox_message_id,omitempty"`
+}
+
+// ProvidersMessages returns the NATS subject for provider message mappings.
+func ProvidersMessages(projectID uuid.UUID) Subject {
+	return Subject(fmt.Sprintf("providers.messages.%s", projectID))
+}
+
 // ScheduledProcess returns the NATS subject for scheduled processing (both user and organization).
 func ScheduledProcess(projectID uuid.UUID) Subject {
 	return Subject(fmt.Sprintf("scheduled.process.%s", projectID))

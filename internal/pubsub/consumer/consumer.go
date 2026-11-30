@@ -84,6 +84,7 @@ const (
 	ConsumerActionsSchema             = "actions-schema"
 	ConsumerScheduledBackfill         = "scheduled-backfill"
 	ConsumerProjectEventsProcess      = "projects-events-process"
+	ConsumerProviderMessages          = "providers-messages"
 	ConsumerProviderWebhooks          = "providers-webhooks"
 )
 
@@ -132,6 +133,7 @@ func Serve(ctx graceful.Context, jet jetstream.JetStream, logger *zap.Logger, ns
 	router.HandleStream(ns.Stream(StreamOrganizationEvents), ns.Consumer(ConsumerOrganizationEventsSchema), OrganizationEventSchemasHandler(logger, usrs))
 	router.HandleStream(ns.Stream(StreamOrganizationEvents), ns.Consumer(ConsumerOrganizationEventsMatch), WithInProgress(MatchOrganizationEventsHandler(logger, usrs, jrny, pub, schemaCache)))
 	router.HandleStream(ns.Stream(StreamActions), ns.Consumer(ConsumerActionsSchema), ActionSchemasHandler(logger, usrs))
+	router.HandleStream(ns.Stream(StreamProviders), ns.Consumer(ConsumerProviderMessages), ProviderMessagesHandler(logger, usrs))
 	router.HandleStream(ns.Stream(StreamProviders), ns.Consumer(ConsumerProviderWebhooks), ProviderWebhooksHandler(logger, usrs, pub))
 	router.HandleCaller(ns.Subject(SubjectActionsExecute), ActionExecuteHandler(logger, actionRegistry, pub, schemaCache))
 	router.HandleCaller(ns.Subject(SubjectActionsValidate), ActionValidateHandler(logger, actionRegistry))

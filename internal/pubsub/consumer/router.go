@@ -79,6 +79,14 @@ func (r *Router) HandleStream(stream, consumer string, handler HandlerFunc) {
 			}
 
 			metrics.NATSMessagesNackedTotal.WithLabelValues(stream, consumer).Inc()
+			if delayed, ok := IsDelayed(err); ok {
+				if err := msg.NakWithDelay(delayed.Delay); err != nil {
+					log.Error("failed to NAK message, shutting down...", zap.Error(err))
+					r.ctx.Shutdown()
+				}
+				return
+			}
+
 			if err := msg.Nak(); err != nil {
 				log.Error("failed to NAK message, shutting down...", zap.Error(err))
 				r.ctx.Shutdown()

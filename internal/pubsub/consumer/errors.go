@@ -69,3 +69,32 @@ func IsRateLimited(err error) (*RateLimitedError, bool) {
 	}
 	return nil, false
 }
+
+// DelayedError asks the router to redeliver the message after Delay rather
+// than immediately, for a condition that is expected to clear with time.
+type DelayedError struct {
+	err   error
+	Delay time.Duration
+}
+
+// RetryAfter wraps err as a DelayedError.
+func RetryAfter(err error, delay time.Duration) error {
+	return &DelayedError{err: err, Delay: delay}
+}
+
+func (e *DelayedError) Error() string {
+	return e.err.Error()
+}
+
+func (e *DelayedError) Unwrap() error {
+	return e.err
+}
+
+// IsDelayed reports whether err is (or wraps) a DelayedError.
+func IsDelayed(err error) (*DelayedError, bool) {
+	var e *DelayedError
+	if errors.As(err, &e) {
+		return e, true
+	}
+	return nil, false
+}

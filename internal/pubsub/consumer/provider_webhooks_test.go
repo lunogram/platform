@@ -41,26 +41,33 @@ func TestProviderWebhooks(t *testing.T) {
 		return &providerWebhooks{logger: logger, usrs: usrs, pub: pub}, pub
 	}
 
-	t.Run("resolves the provider message ID", func(t *testing.T) {
-		require.NoError(t, usrs.RecordUserProviderMessage(ctx, projectID, providerID, "aha-1", userMessage.ID))
+	t.Run("resolves a recorded provider message ID", func(t *testing.T) {
+		require.NoError(t, recordProviderMessage(ctx, usrs, schemas.ProviderMessageSent{
+			ProjectID:          projectID,
+			ProviderID:         providerID,
+			ProviderMessageID:  "aha-1",
+			UserInboxMessageID: userMessage.ID,
+		}))
 
 		h, pub := newHandler()
 		require.NoError(t, h.handle(ctx, schemas.ProviderWebhookEvent{
 			ProjectID:  projectID,
 			ProviderID: providerID,
 			Module:     "ahasend",
-			EventName:  "provider.delivered",
+			EventName:  "provider.bounced",
 			MessageID:  "aha-1",
-		}, false))
+			Data:       map[string]any{"message_id": "provider-side", "classification": "InvalidRecipient"},
+		}, 1))
 
 		require.Len(t, pub.published, 1)
 		require.Equal(t, schemas.UserEventsProcess(projectID), pub.published[0].Subject)
 		event := pub.published[0].Value.(schemas.UserEvent)
 		require.Equal(t, userID, event.UserID)
-		require.Equal(t, "provider.delivered", event.Name)
-		require.Equal(t, userMessage.ID.String(), event.Data["message_id"])
+		require.Equal(t, "provider.bounced", event.Name)
+		require.Equal(t, userMessage.ID.String(), event.Data["message_id"], "the provider payload must not overwrite the inbox message ID")
 		require.Equal(t, "aha-1", event.Data["provider_message_id"])
 		require.Equal(t, "ahasend", event.Data["provider_module"])
+		require.Equal(t, map[string]any{"message_id": "provider-side", "classification": "InvalidRecipient"}, event.Data["provider_data"])
 	})
 
 	t.Run("uses an echoed inbox message ID", func(t *testing.T) {
@@ -68,9 +75,9 @@ func TestProviderWebhooks(t *testing.T) {
 		require.NoError(t, h.handle(ctx, schemas.ProviderWebhookEvent{
 			ProjectID:      projectID,
 			ProviderID:     providerID,
-			EventName:      "provider.bounced",
+			EventName:      "provider.delivered",
 			InboxMessageID: organizationMessage.ID,
-		}, false))
+		}, 1))
 
 		require.Len(t, pub.published, 1)
 		require.Equal(t, schemas.OrganizationEventsProcess(projectID), pub.published[0].Subject)
@@ -79,7 +86,7 @@ func TestProviderWebhooks(t *testing.T) {
 		require.Equal(t, organizationMessage.ID.String(), event.Data["message_id"])
 	})
 
-	t.Run("redelivers an unresolved event until its last attempt", func(t *testing.T) {
+	t.Run("delays an unresolved event until its last delivery", func(t *testing.T) {
 		event := schemas.ProviderWebhookEvent{
 			ProjectID:  projectID,
 			ProviderID: providerID,
@@ -88,11 +95,14 @@ func TestProviderWebhooks(t *testing.T) {
 		}
 
 		h, pub := newHandler()
-		err := h.handle(ctx, event, false)
-		require.ErrorIs(t, err, errProviderMessageUnresolved)
-		require.False(t, IsPermanent(err))
+		for delivery := 1; delivery < ProviderWebhooksMaxDeliver; delivery++ {
+			err := h.handle(ctx, event, delivery)
+			delayed, ok := IsDelayed(err)
+			require.True(t, ok, "delivery %d must be retried with a delay", delivery)
+			require.Equal(t, DefaultBackOff[delivery-1], delayed.Delay)
+		}
 
-		require.NoError(t, h.handle(ctx, event, true))
+		require.NoError(t, h.handle(ctx, event, ProviderWebhooksMaxDeliver))
 		require.Empty(t, pub.published)
 	})
 
@@ -103,8 +113,19 @@ func TestProviderWebhooks(t *testing.T) {
 			ProviderID:     providerID,
 			EventName:      "provider.delivered",
 			InboxMessageID: userMessage.ID,
-		}, false)
+		}, 1)
 		require.True(t, IsPermanent(err))
 		require.Empty(t, pub.published)
+	})
+
+	t.Run("rejects a mapping that names both inbox messages", func(t *testing.T) {
+		err := recordProviderMessage(ctx, usrs, schemas.ProviderMessageSent{
+			ProjectID:                  projectID,
+			ProviderID:                 providerID,
+			ProviderMessageID:          "aha-2",
+			UserInboxMessageID:         userMessage.ID,
+			OrganizationInboxMessageID: organizationMessage.ID,
+		})
+		require.True(t, IsPermanent(err))
 	})
 }

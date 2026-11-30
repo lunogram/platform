@@ -512,11 +512,20 @@ func Bootstrap(ctx graceful.Context, logger *zap.Logger, jet jetstream.JetStream
 
 	bootstrap.EnsureStream(ctx, jetstream.StreamConfig{
 		Name:        ns.Stream(StreamProviders),
-		Description: "Provider webhook events",
-		Subjects:    []string{ns.Subject("providers.webhooks.>")},
+		Description: "Provider message mappings and webhook events",
+		Subjects:    []string{ns.Subject("providers.messages.>"), ns.Subject("providers.webhooks.>")},
 		Discard:     jetstream.DiscardOld,
 		MaxAge:      24 * time.Hour,
 		Replicas:    1,
+	})
+
+	bootstrap.EnsureConsumer(ctx, ns.Stream(StreamProviders), jetstream.ConsumerConfig{
+		Name:          ns.Consumer(ConsumerProviderMessages),
+		Description:   "Records the provider message IDs of sent inbox messages",
+		AckPolicy:     jetstream.AckExplicitPolicy,
+		FilterSubject: ns.Subject("providers.messages.>"),
+		BackOff:       DefaultBackOff,
+		MaxDeliver:    ProcessMaxDeliver,
 	})
 
 	bootstrap.EnsureConsumer(ctx, ns.Stream(StreamProviders), jetstream.ConsumerConfig{

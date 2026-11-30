@@ -24,14 +24,13 @@ import (
 // transactional message creation. It has no knowledge of subject type (user vs
 // organisation); that lives on the concrete handler types that embed it.
 type InboxHandler struct {
-	logger           *zap.Logger
-	db               *sqlx.DB
-	mgmt             *management.State
-	registry         *internalProviders.Registry
-	pub              pubsub.Publisher
-	limiter          *Limiter
-	gate             *complianceGate
-	providerMessages *subjects.ProviderMessagesStore
+	logger   *zap.Logger
+	db       *sqlx.DB
+	mgmt     *management.State
+	registry *internalProviders.Registry
+	pub      pubsub.Publisher
+	limiter  *Limiter
+	gate     *complianceGate
 }
 
 // newInboxHandler builds the infrastructure shared by the user- and
@@ -47,13 +46,12 @@ func newInboxHandler(
 	limiter *Limiter,
 ) InboxHandler {
 	return InboxHandler{
-		logger:           logger,
-		db:               db,
-		mgmt:             mgmt,
-		registry:         registry,
-		pub:              pub,
-		limiter:          limiter,
-		providerMessages: usrs.ProviderMessagesStore,
+		logger:   logger,
+		db:       db,
+		mgmt:     mgmt,
+		registry: registry,
+		pub:      pub,
+		limiter:  limiter,
 		gate: &complianceGate{
 			suppressions: mgmt,
 			outcomes:     usrs.InboxStore,
@@ -325,35 +323,36 @@ func (h *InboxHandler) DispatchDirect(ctx context.Context, msg jetstream.Msg, me
 		return h.gate.SendFailed(ctx, message, recipient, err)
 	}
 
-	record := h.providerMessages.RecordOrganizationProviderMessage
+	mapping := schemas.ProviderMessageSent{ProjectID: message.ProjectID, ProviderID: providerConfig.Provider.ID}
 	if message.UserID != nil {
-		record = h.providerMessages.RecordUserProviderMessage
+		mapping.UserInboxMessageID = message.ID
+	} else {
+		mapping.OrganizationInboxMessageID = message.ID
 	}
-	if err := h.recordProviderMessage(ctx, providerModule, record, message.ProjectID, providerConfig.Provider.ID, message.ID, resp); err != nil {
-		h.logger.Error("failed to record provider message ID", zap.Error(err))
-		return err
-	}
+	h.publishProviderMessage(ctx, h.logger, providerModule, resp, mapping)
+
 	return nil
 }
 
-type recordProviderMessageFunc func(ctx context.Context, projectID, providerID uuid.UUID, providerMessageID string, inboxMessageID uuid.UUID) error
-
-// recordProviderMessage maps the ID the provider returned for a send to the
-// inbox message, so a webhook that identifies the message only by that ID can
-// be correlated. Modules without a webhook never need the mapping.
+// publishProviderMessage queues the mapping from the ID the provider returned
+// for a send to its inbox message, so a webhook that identifies the message
+// only by that ID can be correlated. Modules without a webhook never need it.
 //
-// A failure is returned so the dispatch is redelivered, as for a failure to
-// mark the message sent: the send is repeated, which a module avoids
-// duplicating by passing the inbox message ID as its idempotency key.
-func (h *InboxHandler) recordProviderMessage(ctx context.Context, module *internalProviders.Provider, record recordProviderMessageFunc, projectID, providerID, inboxMessageID uuid.UUID, resp *providers.SendResponse) error {
+// The providers-messages consumer records the mapping and retries on its own.
+// A failure to queue it is logged rather than returned: the message has been
+// sent, and redelivering the dispatch could send it again.
+func (h *InboxHandler) publishProviderMessage(ctx context.Context, logger *zap.Logger, module *internalProviders.Provider, resp *providers.SendResponse, mapping schemas.ProviderMessageSent) {
 	if resp == nil || resp.ID == "" || !module.SupportsWebhook() {
-		return nil
+		return
 	}
 
-	if err := record(ctx, projectID, providerID, resp.ID, inboxMessageID); err != nil {
-		return fmt.Errorf("record provider message ID %q for inbox message %s: %w", resp.ID, inboxMessageID, err)
+	mapping.ProviderMessageID = resp.ID
+	if err := h.pub.Publish(ctx, schemas.ProvidersMessages(mapping.ProjectID), mapping); err != nil {
+		logger.Error("failed to queue provider message ID",
+			zap.Error(err),
+			zap.String("provider_message_id", resp.ID),
+		)
 	}
-	return nil
 }
 
 // FanOutPush publishes one NATS message per (inbox_message, provider) pair on

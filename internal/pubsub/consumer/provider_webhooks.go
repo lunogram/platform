@@ -16,14 +16,42 @@ import (
 )
 
 // ProviderWebhooksMaxDeliver bounds how long an event waits for the mapping
-// of its provider message ID. A provider can deliver a webhook before the send
-// that produced the ID has recorded it, so an unresolved event is redelivered
-// along DefaultBackOff, about 13 minutes in all, before it is dropped.
+// of its provider message ID. A provider can deliver a webhook before the
+// mapping of the send that produced the ID is recorded, so an unresolved event
+// is redelivered after each DefaultBackOff delay, about 13 minutes in all,
+// before it is dropped.
 var ProviderWebhooksMaxDeliver = DefaultMaxDeliver
 
-// errProviderMessageUnresolved asks the router to redeliver an event whose
-// provider message ID has no mapping yet.
+// errProviderMessageUnresolved reports a provider message ID with no mapping
+// yet.
 var errProviderMessageUnresolved = errors.New("provider message ID not recorded yet")
+
+// ProviderMessagesHandler records the mapping from the ID a provider returned
+// for a send to the inbox message it delivered.
+func ProviderMessagesHandler(logger *zap.Logger, usrs *subjects.State) HandlerFunc {
+	return func(ctx context.Context, msg jetstream.Msg) error {
+		var mapping schemas.ProviderMessageSent
+		if err := json.Unmarshal(msg.Data(), &mapping); err != nil {
+			logger.Error("failed to unmarshal provider message mapping", zap.Error(err))
+			return Permanent(err)
+		}
+
+		return recordProviderMessage(ctx, usrs, mapping)
+	}
+}
+
+func recordProviderMessage(ctx context.Context, usrs *subjects.State, mapping schemas.ProviderMessageSent) error {
+	switch {
+	case mapping.ProviderMessageID == "":
+		return Permanentf("provider message mapping has no provider message ID")
+	case mapping.UserInboxMessageID != uuid.Nil && mapping.OrganizationInboxMessageID == uuid.Nil:
+		return usrs.RecordUserProviderMessage(ctx, mapping.ProjectID, mapping.ProviderID, mapping.ProviderMessageID, mapping.UserInboxMessageID)
+	case mapping.OrganizationInboxMessageID != uuid.Nil && mapping.UserInboxMessageID == uuid.Nil:
+		return usrs.RecordOrganizationProviderMessage(ctx, mapping.ProjectID, mapping.ProviderID, mapping.ProviderMessageID, mapping.OrganizationInboxMessageID)
+	default:
+		return Permanentf("provider message mapping %q must name exactly one inbox message", mapping.ProviderMessageID)
+	}
+}
 
 // ProviderWebhooksHandler consumes provider webhook events, correlates each
 // with the inbox message it reports on, and records it as an event of that
@@ -38,12 +66,12 @@ func ProviderWebhooksHandler(logger *zap.Logger, usrs *subjects.State, pub pubsu
 			return Permanent(err)
 		}
 
-		lastAttempt := false
+		delivery := 1
 		if meta, err := msg.Metadata(); err == nil {
-			lastAttempt = meta.NumDelivered >= uint64(ProviderWebhooksMaxDeliver)
+			delivery = int(meta.NumDelivered)
 		}
 
-		return h.handle(ctx, event, lastAttempt)
+		return h.handle(ctx, event, delivery)
 	}
 }
 
@@ -53,7 +81,8 @@ type providerWebhooks struct {
 	pub    pubsub.Publisher
 }
 
-func (h *providerWebhooks) handle(ctx context.Context, event schemas.ProviderWebhookEvent, lastAttempt bool) error {
+// handle processes delivery number delivery (starting at 1) of event.
+func (h *providerWebhooks) handle(ctx context.Context, event schemas.ProviderWebhookEvent, delivery int) error {
 	logger := h.logger.With(
 		zap.Stringer("project_id", event.ProjectID),
 		zap.Stringer("provider_id", event.ProviderID),
@@ -69,14 +98,14 @@ func (h *providerWebhooks) handle(ctx context.Context, event schemas.ProviderWeb
 
 		id, err := h.usrs.LookupProviderMessage(ctx, event.ProjectID, event.ProviderID, event.MessageID)
 		if errors.Is(err, sql.ErrNoRows) {
-			if lastAttempt {
-				// Either the send never recorded the ID or the message was
-				// not sent through Lunogram, e.g. from another application
-				// sharing the provider account.
+			if delivery >= ProviderWebhooksMaxDeliver {
+				// Either the mapping was never recorded or the message was not
+				// sent through Lunogram, e.g. by another application sharing
+				// the provider account.
 				logger.Warn("dropping provider webhook event for an unknown provider message ID")
 				return nil
 			}
-			return errProviderMessageUnresolved
+			return RetryAfter(errProviderMessageUnresolved, DefaultBackOff[min(delivery, len(DefaultBackOff))-1])
 		}
 		if err != nil {
 			return fmt.Errorf("lookup provider message: %w", err)
@@ -99,10 +128,13 @@ func (h *providerWebhooks) handle(ctx context.Context, event schemas.ProviderWeb
 		return Permanentf("inbox message %s does not belong to project %s", message.ID, event.ProjectID)
 	}
 
+	// The provider's payload is kept under its own key so it cannot
+	// overwrite the fields describing the inbox message.
 	return publishInboxEvent(ctx, h.pub, message, event.EventName, map[string]any{
 		"provider_id":         event.ProviderID.String(),
 		"provider_module":     event.Module,
 		"provider_message_id": event.MessageID,
+		"provider_data":       event.Data,
 	})
 }
 
