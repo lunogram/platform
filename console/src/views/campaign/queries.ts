@@ -157,9 +157,12 @@ function useCampaignCache() {
     const cancelFetch = () => queryClient.cancelQueries({ queryKey, exact: true })
 
     const setCampaign = async (campaign: Campaign) => {
-        campaign.templates.forEach(warnUnknownTemplateData)
         await cancelFetch()
-        queryClient.setQueryData(queryKey, campaign)
+        // A campaign update never changes templates, and its response may be
+        // older than a template save made meanwhile: keep the cached templates.
+        queryClient.setQueryData<Campaign>(queryKey, (prev) =>
+            prev ? { ...campaign, templates: prev.templates } : campaign,
+        )
         // The list shows the campaign's name, so it is outdated now too.
         void invalidateCampaignLists(queryClient, project.id)
     }

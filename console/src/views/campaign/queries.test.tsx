@@ -131,6 +131,19 @@ describe("campaign mutations", () => {
         expect(cached()).toEqual(renamed)
     })
 
+    it("keeps templates saved while a campaign update was in flight", async () => {
+        const saved = { ...english, data: { subject: "Hello" } } as Template
+        queryClient.setQueryData(key, { ...campaign, templates: [saved, dutch] })
+        // The update's response holds the templates from before that save.
+        vi.mocked(api.campaigns.update).mockResolvedValue({ ...campaign, name: "Welcome back" })
+
+        const { result } = renderHook(() => useUpdateCampaign(), { wrapper })
+        await act(() => result.current.mutateAsync({ name: "Welcome back" }))
+
+        expect(cached()?.name).toBe("Welcome back")
+        expect(cached()?.templates).toEqual([saved, dutch])
+    })
+
     it("shows a failed save and leaves the cache unchanged", async () => {
         vi.mocked(api.campaigns.templates.update).mockRejectedValue(
             new ApiError({ detail: "subject is required" }),
