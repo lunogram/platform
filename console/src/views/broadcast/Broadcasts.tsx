@@ -1,27 +1,28 @@
-import { useCallback, useContext, useEffect, useState, useRef } from "react"
+import { useCallback, useContext, useState, useRef } from "react"
 import { useNavigate } from "react-router"
 import { useTranslation } from "react-i18next"
+import { useQuery } from "@tanstack/react-query"
 import {
     Search,
     ChevronLeft,
     ChevronRight,
-    ArrowRight,
     Radio,
     Mail,
     Smartphone,
     MessageSquareDot,
     Inbox,
     CalendarClock,
+    AlertCircle,
 } from "lucide-react"
 
-import oapiClient from "../../oapi/client"
-import { useResolver } from "../../hooks"
 import { formatDate } from "../../utils"
 import { getRandomColor } from "@/lib/colors"
 import { ProjectContext } from "../../contexts"
 import { PreferencesContext } from "@/contexts/PreferencesContext"
 
 import { CreateBroadcastDialog } from "./CreateBroadcastDialog"
+import { BroadcastTipCard } from "./BroadcastTipCard"
+import { BROADCAST_PAGE_SIZE, broadcastListQuery } from "./queries"
 
 import type { Broadcast, BroadcastState, ChannelType } from "@/types"
 
@@ -37,6 +38,7 @@ import {
 } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Badge } from "@/components/ui/badge"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 
 const channelIcons: Record<ChannelType, typeof Mail> = {
     email: Mail,
@@ -91,7 +93,7 @@ export default function Broadcasts() {
     const [isCreateOpen, setIsCreateOpen] = useState(false)
     const searchTimeoutRef = useRef<ReturnType<typeof setTimeout>>()
 
-    const pageSize = 15
+    const pageSize = BROADCAST_PAGE_SIZE
     const [offset, setOffset] = useState(0)
 
     const handleSearch = useCallback((value: string) => {
@@ -103,37 +105,12 @@ export default function Broadcasts() {
         }, 300)
     }, [])
 
-    const [result, , reload] = useResolver(
-        useCallback(async () => {
-            const { data } = await oapiClient.GET("/api/admin/projects/{projectID}/broadcasts", {
-                params: {
-                    path: { projectID: project.id },
-                    query: {
-                        limit: pageSize,
-                        offset,
-                        search: debouncedQuery || undefined,
-                    },
-                },
-            })
-            return data
-                ? { results: (data.results ?? []) as Broadcast[], total: data.total ?? 0 }
-                : { results: [] as Broadcast[], total: 0 }
-        }, [project.id, debouncedQuery, offset]),
-    )
-
-    const broadcasts = result?.results
-    const total = result?.total ?? 0
+    // Polls while a broadcast is sending or scheduled (see broadcastListQuery).
+    const list = useQuery(broadcastListQuery(project.id, { offset, search: debouncedQuery }))
+    const broadcasts = list.data?.results
+    const total = list.data?.total ?? 0
     const hasNextPage = offset + pageSize < total
     const hasPrevPage = offset > 0
-
-    // Poll every 5s when any broadcast is in "sending" or "scheduled" state
-    useEffect(() => {
-        if (!broadcasts?.some((b) => b.state === "sending" || b.state === "scheduled")) return
-        const interval = setInterval(() => {
-            reload()
-        }, 5000)
-        return () => clearInterval(interval)
-    }, [broadcasts, reload])
 
     const handleNextPage = () => {
         setOffset((prev) => prev + pageSize)
@@ -194,6 +171,22 @@ export default function Broadcasts() {
                 </Button>
             </div>
 
+            {/* A failed refresh keeps the last loaded rows, which may be out of date. */}
+            {broadcasts && list.isError && (
+                <Alert variant="destructive">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertTitle>
+                        {t("broadcasts_refresh_failed", "Couldn't refresh broadcasts.")}
+                    </AlertTitle>
+                    <AlertDescription className="flex flex-wrap items-center gap-3">
+                        {t("refresh_failed_stale", "What's shown may be out of date.")}
+                        <Button variant="outline" size="sm" onClick={() => list.refetch()}>
+                            {t("retry", "Retry")}
+                        </Button>
+                    </AlertDescription>
+                </Alert>
+            )}
+
             {/* Table */}
             <div className="rounded-lg border bg-card">
                 <Table>
@@ -213,7 +206,7 @@ export default function Broadcasts() {
                         </TableRow>
                     </TableHeader>
                     <TableBody>
-                        {!broadcasts ? (
+                        {list.isPending ? (
                             Array.from({ length: 5 }).map((_, i) => (
                                 <TableRow key={i}>
                                     <TableCell>
@@ -239,6 +232,26 @@ export default function Broadcasts() {
                                     </TableCell>
                                 </TableRow>
                             ))
+                        ) : !broadcasts ? (
+                            <TableRow>
+                                <TableCell colSpan={5} className="h-32 text-center">
+                                    <div className="flex flex-col items-center gap-3 text-muted-foreground">
+                                        <p>
+                                            {t(
+                                                "broadcasts_load_failed",
+                                                "Couldn't load broadcasts.",
+                                            )}
+                                        </p>
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => list.refetch()}
+                                        >
+                                            {t("retry", "Retry")}
+                                        </Button>
+                                    </div>
+                                </TableCell>
+                            </TableRow>
                         ) : broadcasts.length === 0 ? (
                             <TableRow>
                                 <TableCell colSpan={5} className="h-32 text-center">
@@ -386,50 +399,7 @@ export default function Broadcasts() {
                 )}
             </div>
 
-            {/* Tip Card */}
-            <div className="group relative overflow-hidden rounded-lg bg-gradient-to-br from-primary/10 via-primary/5 to-transparent border p-4 sm:p-6">
-                <div className="relative z-10 max-w-md">
-                    <h3 className="font-semibold text-foreground">
-                        {t("broadcast_tip_title", "Send campaigns to lists")}
-                    </h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                        {t(
-                            "broadcast_tip_description",
-                            "Broadcasts let you send a campaign to an entire list at once. Perfect for newsletters, announcements, and promotions.",
-                        )}
-                    </p>
-                    <Button
-                        variant="link"
-                        className="mt-2 h-auto p-0 text-primary"
-                        onClick={() => window.open("/api/", "_blank")}
-                    >
-                        {t("view_api_docs", "View API documentation")}
-                        <ArrowRight className="ml-1 h-3 w-3 transition-transform duration-300 group-hover:translate-x-1" />
-                    </Button>
-                </div>
-
-                {/* Decorative elements */}
-                <div className="absolute -right-6 -bottom-6 flex gap-4">
-                    <div className="hidden sm:flex h-20 w-20 items-center justify-center rounded-xl bg-primary/10 rotate-12 transition-all duration-500 ease-out group-hover:rotate-6 group-hover:-translate-y-2 group-hover:bg-primary/15">
-                        <Radio
-                            className="h-10 w-10 text-primary/40 transition-all duration-500 group-hover:text-primary/60 group-hover:scale-110"
-                            strokeWidth={1.25}
-                        />
-                    </div>
-                    <div className="flex h-20 w-20 items-center justify-center rounded-xl bg-primary/10 -rotate-6 translate-y-4 transition-all duration-500 ease-out delay-75 group-hover:rotate-3 group-hover:translate-y-0 group-hover:bg-primary/15">
-                        <Mail
-                            className="h-10 w-10 text-primary/40 transition-all duration-500 delay-75 group-hover:text-primary/60 group-hover:scale-110"
-                            strokeWidth={1.25}
-                        />
-                    </div>
-                    <div className="flex h-20 w-20 items-center justify-center rounded-xl bg-primary/10 rotate-12 -translate-y-2 transition-all duration-500 ease-out delay-150 group-hover:-rotate-6 group-hover:-translate-y-4 group-hover:bg-primary/15">
-                        <Smartphone
-                            className="h-10 w-10 text-primary/40 transition-all duration-500 delay-150 group-hover:text-primary/60 group-hover:scale-110"
-                            strokeWidth={1.25}
-                        />
-                    </div>
-                </div>
-            </div>
+            <BroadcastTipCard />
         </div>
     )
 }
