@@ -1156,6 +1156,7 @@
     "journey_events_load_failed": "Couldn't load events.",
     "journey_lists_load_failed": "Couldn't load lists.",
     "journey_users_load_failed": "Couldn't load users.",
+    "journey_users_load_more_failed": "Couldn't load more users.",
     "devices_load_failed": "Couldn't load devices.",
     "email_update_error": "Couldn't update the email",
     "phone_update_error": "Couldn't update the phone",

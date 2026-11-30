@@ -265,6 +265,23 @@ export function UserSelectionModal({
                                             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                                         </div>
                                     )}
+                                    {userPages.isFetchNextPageError && !isFetchingNextPage && (
+                                        <div className="flex items-center justify-center gap-3 py-4 text-sm text-muted-foreground">
+                                            <p>
+                                                {t(
+                                                    "journey_users_load_more_failed",
+                                                    "Couldn't load more users.",
+                                                )}
+                                            </p>
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() => void fetchNextPage()}
+                                            >
+                                                {t("retry", "Retry")}
+                                            </Button>
+                                        </div>
+                                    )}
                                 </div>
                             ) : loading ? (
                                 <div className="flex justify-center py-16">
