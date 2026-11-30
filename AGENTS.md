@@ -41,16 +41,16 @@ Start with [`internal/pubsub/README.md`](internal/pubsub/README.md) for how even
 - User-configured outbound HTTP (webhooks, actions, OIDC discovery, JWKS) goes through `internal/outbound` or the `internal/ssrf` policy so private networks stay unreachable.
 - JetStream consumers use explicit acks and messages may be redelivered. Make every handler idempotent, and publish follow-up subjects only after the state they depend on is committed.
 - Assume multiple nodes. Work that must happen once per cluster belongs to the leader's scheduler; use Redis locks or database constraints for anything else that must not run concurrently.
-- The console currently calls the management API through both the legacy Axios client in `console/src/api.ts` and the typed `oapiClient` in `console/src/oapi/client.ts`. The target is `oapiClient` only; do not add endpoints to `api.ts`.
+- The console currently calls the management API through both the legacy Axios client in `console/src/api.ts` and the typed `oapiClient` in `console/src/oapi/client.ts`. The target is `oapiClient` only: call it directly where the request is made, and do not add functions to `api.ts`, including `oapiClient` wrappers.
 - Persisted JSONB (journey steps and state, templates, rules, delivery stats) is a compatibility contract. Existing rows must remain readable and executable after schema or behavior changes.
-- Migrations are append-only once on `main`. Add a timestamp-prefixed migration that sorts after the latest one in the owning schema's `migrations/`.
+- Migrations are append-only once on `main`. golang-migrate orders versions numerically and never applies a version lower than the database's current one, so give a new migration a numeric prefix strictly greater than the highest version in the owning schema's `migrations/`. Do not rely on filename sort order: `management/` uses 13-digit versions while `subjects/` and `journey/` use 10-digit ones.
 - Enterprise features are licensed separately (see [`LICENSE`](LICENSE)). Put Go enterprise code in `*_enterprise.go` files under `//go:build enterprise`, paired with a `//go:build !enterprise` counterpart, and gate console enterprise code on `isEnterprise` from `console/src/config/enterprise.ts`. Both editions must build and pass tests.
 
 ## Working rules
 
 - Use the smallest change that satisfies the request. Prefer reusing or extending existing code over adding another path, component, helper, or abstraction. Keep Lunogram's core small and remove duplication instead of hiding it behind wrappers.
 - The user's request and pull request description define scope. Review findings do not expand it. Fix defects introduced by the change; leave pre-existing, unaffected debt alone.
-- Before editing code for review feedback, summarize the findings, classify what is in scope, and wait for user approval of one fix batch.
+- Before editing code for review feedback, summarize the findings, classify what is in scope, and wait for user approval of one fix batch. An explicit user instruction naming the fixes to apply counts as that approval. When no user can respond, post the summary and stop without editing.
 - Stop and ask before a review fix adds durable state, a migration, a NATS subject or consumer, a public API contract, a deployment change, or a new top-level package. Offer to narrow the implementation, split a prerequisite, or expand scope; do not choose silently.
 - After fixing the approved batch, do not start another fix-and-review cycle without user approval.
 - Follow existing patterns before introducing abstractions or dependencies. A new abstraction must replace meaningful duplication or enforce an architectural boundary.
@@ -59,7 +59,7 @@ Start with [`internal/pubsub/README.md`](internal/pubsub/README.md) for how even
 - Do not edit generated files directly. Change their source (OpenAPI specs, `go:generate` inputs) and run `make generate`; CI fails when generated files are stale.
 - Do not add secrets, decrypted values, credentials, or production data.
 - Add comments only for non-obvious constraints or decision references.
-- Use Conventional Commits with a scope: `fix(journey): default exit to the first entrance on placement`.
+- Use Conventional Commits with a scope naming the affected package or area, such as an `internal/` package or `console`: `fix(journeys): default exit to the first entrance on placement`.
 - Run pnpm commands from `console/` or `docs/`, where their `package.json` lives.
 - Do not run deployments or database migrations unless explicitly requested.
 
@@ -78,13 +78,19 @@ go test ./internal/<package>/... -run <Test>
 # Linters (golangci-lint and console ESLint)
 make lint
 
-# Generated files after spec or go:generate source changes
+# Generated files after spec or go:generate source changes (requires TinyGo)
 make generate
+
+# WASM modules are separate Go modules that `go build ./...` skips (requires TinyGo and Node)
+make -C modules/<name> wasm
 
 # Console
 cd console
 pnpm build
 pnpm vitest run <file>
+
+# Docs
+cd docs && pnpm build
 ```
 
 Tests and generators can be expensive or require services. Run them when the task requests them or when required by a changed source file, and state exactly what was and was not run.
@@ -98,7 +104,7 @@ Keep PR descriptions proportional to the change. A simple PR should use a few li
 - **Scope**: affected components and, when useful, explicit non-goals.
 - **Alternatives**: optional; include only when a meaningful approach was tried or rejected.
 - **Diagram**: optional; use a small Mermaid diagram only when it clarifies a flow or boundary.
-- **Screenshots**: required when a PR adds or changes console UI components or pages. Include one screenshot per affected state at desktop width (1280px), plus a narrow-width (390px) shot for responsive layouts. Take them from the running console, cropped to the component. Never commit screenshots to the repository; upload them with `gh pr create --attach` or `gh pr edit --attach` (gh 2.102+). Reference each file in the body as `![state](./state-1280.png)` and pass `--attach './state-1280.png#state'`; `gh` rewrites the reference to the uploaded asset. Update the screenshots when review changes alter the UI.
+- **Screenshots**: required when a PR adds or changes console UI components or pages. Include one screenshot per affected state at desktop width (1280px), plus a narrow-width (390px) shot for responsive layouts. Take them from the running console, cropped to the component. Never commit screenshots to the repository; upload them with `gh pr create --attach` or `gh pr edit --attach` (gh 2.99+). Reference each file in the body as `![state](./state-1280.png)` and pass `--attach './state-1280.png#state'`; `gh` rewrites the reference to the uploaded asset. Without a body flag, `gh pr edit --attach` appends to the existing body, so when review changes alter the UI, replace the screenshots by passing `--body-file` with a body that references the local files again, together with `--attach`.
 
 Do not generate long summaries, exhaustive change lists, or boilerplate sections.
 
