@@ -1,4 +1,10 @@
-import { isRouteErrorResponse, Navigate, useNavigate, useRouteError } from "react-router"
+import {
+    isRouteErrorResponse,
+    Navigate,
+    useNavigate,
+    useRevalidator,
+    useRouteError,
+} from "react-router"
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 
@@ -30,6 +36,7 @@ export default function ErrorPage({ status = 500 }: { status?: number }) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const error = useRouteError() as any
     const navigate = useNavigate()
+    const revalidator = useRevalidator()
 
     console.error(error)
 
@@ -75,7 +82,19 @@ export default function ErrorPage({ status = 500 }: { status?: number }) {
     }
 
     return (
-        <ErrorAlert variant="destructive" title={`Error [${status.toString()}]`}>
+        <ErrorAlert
+            variant="destructive"
+            title={`Error [${status.toString()}]`}
+            actions={
+                // Runs the route's loaders again, e.g. after a failed request.
+                <Button
+                    disabled={revalidator.state === "loading"}
+                    onClick={() => void revalidator.revalidate()}
+                >
+                    Retry
+                </Button>
+            }
+        >
             {message}
         </ErrorAlert>
     )

@@ -111,13 +111,19 @@ export function LocaleSelect({ onChange }: LocaleSelectProps) {
         setIsCreating(true)
         try {
             const label = resolveLocaleName(newLocaleKey)
-            const { data: newLocale, error } = await oapiClient.POST(
-                "/api/admin/projects/{projectID}/locales",
-                {
+            const response = await oapiClient
+                .POST("/api/admin/projects/{projectID}/locales", {
                     params: { path: { projectID: project.id } },
                     body: { key: newLocaleKey, label },
-                },
-            )
+                })
+                .catch((err: unknown) => {
+                    toast.error(
+                        problemDetail(err) ??
+                            t("locale.create_failed", "Couldn't add the language"),
+                    )
+                })
+            if (!response) return
+            const { data: newLocale, error } = response
             if (error || !newLocale) {
                 toast.error(
                     problemDetail(new ApiError(error)) ??

@@ -52,6 +52,9 @@ import type {
 } from "./types"
 import type { UUID } from "@/types/common"
 
+// The server reads a null sender_identity_id as "leave it"; the nil UUID clears it.
+const NIL_UUID = "00000000-0000-0000-0000-000000000000"
+
 declare module "axios" {
     export interface AxiosRequestConfig {
         skipAuthRedirect?: boolean
@@ -470,12 +473,14 @@ const api = {
                 projectId: UUID,
                 campaignId: UUID,
                 templateId: UUID,
-                params: TemplateUpdateParams,
+                { sender_identity_id, ...params }: TemplateUpdateParams,
             ) =>
                 await client
                     .patch<Template>(
                         `${projectUrl(projectId)}/campaigns/${campaignId}/templates/${templateId}`,
-                        params,
+                        sender_identity_id === undefined
+                            ? params
+                            : { ...params, sender_identity_id: sender_identity_id ?? NIL_UUID },
                     )
                     .then((r) => r.data),
             delete: async (projectId: UUID, campaignId: UUID, templateId: UUID) =>

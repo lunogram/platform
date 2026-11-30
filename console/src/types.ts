@@ -886,7 +886,8 @@ export type Template<
 )
 
 export type TemplateCreateParams = Pick<Template, "data" | "locale">
-// Leaving sender_identity_id out keeps the template's sender; null clears it.
+// Leaving sender_identity_id out keeps the template's sender; null clears it
+// (api.campaigns.templates.update sends it as the nil UUID, the server's clear marker).
 export type TemplateUpdateParams = Pick<Template, "data"> &
     Partial<Pick<Template, "sender_identity_id">>
 export type VariantUpdateParams = { id?: UUID }
