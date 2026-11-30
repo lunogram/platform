@@ -233,3 +233,14 @@ func newSubjectsTestStoreWithDB(t *testing.T) (*subjects.State, *sqlx.DB) {
 
 	return subjects.NewState(usersDB, logger), usersDB
 }
+
+func TestRenderCampaignWithoutTemplatesIsPermanent(t *testing.T) {
+	t.Parallel()
+
+	campaign := &management.Campaign{ID: uuid.New(), ProjectID: uuid.New()}
+	user := &subjects.User{ID: uuid.New()}
+
+	_, err := renderCampaignInboxMessages(t.Context(), zaptest.NewLogger(t), nil, nil, nil, "", nil, "", schemas.SendCampaign{}, campaign, nil, user)
+	require.Error(t, err)
+	require.True(t, IsPermanent(err))
+}

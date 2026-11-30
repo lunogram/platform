@@ -146,6 +146,12 @@ type renderedPushPayload struct {
 }
 
 func renderCampaignInboxMessages(ctx context.Context, logger *zap.Logger, mgmt *management.State, usrs *subjects.State, renderer *pubsub.EmailRenderer, publicURL string, linkKey []byte, trackingURL string, event schemas.SendCampaign, campaign *management.Campaign, project *management.Project, user *subjects.User) ([]renderedCampaignInboxMessage, error) {
+	// A campaign may exist without templates, e.g. created with
+	// create_default_template=false and never given one. Retrying won't help.
+	if len(campaign.Templates) == 0 {
+		return nil, Permanentf("campaign %s has no templates", campaign.ID)
+	}
+
 	template := selectTemplate(campaign.Templates, user, project)
 	channel := providers.Channel(campaign.Channel)
 	data := buildRenderData(publicURL, user, campaign, event.Variables)
