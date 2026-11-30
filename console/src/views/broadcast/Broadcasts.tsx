@@ -12,6 +12,7 @@ import {
     MessageSquareDot,
     Inbox,
     CalendarClock,
+    AlertCircle,
 } from "lucide-react"
 
 import { formatDate } from "../../utils"
@@ -37,6 +38,7 @@ import {
 } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Badge } from "@/components/ui/badge"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 
 const channelIcons: Record<ChannelType, typeof Mail> = {
     email: Mail,
@@ -168,6 +170,22 @@ export default function Broadcasts() {
                     {t("send_broadcast", "Send Broadcast")}
                 </Button>
             </div>
+
+            {/* A failed refresh keeps the last loaded rows, which may be out of date. */}
+            {broadcasts && list.isError && (
+                <Alert variant="destructive">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertTitle>
+                        {t("broadcasts_refresh_failed", "Couldn't refresh broadcasts.")}
+                    </AlertTitle>
+                    <AlertDescription className="flex flex-wrap items-center gap-3">
+                        {t("refresh_failed_stale", "What's shown may be out of date.")}
+                        <Button variant="outline" size="sm" onClick={() => list.refetch()}>
+                            {t("retry", "Retry")}
+                        </Button>
+                    </AlertDescription>
+                </Alert>
+            )}
 
             {/* Table */}
             <div className="rounded-lg border bg-card">

@@ -85,6 +85,23 @@ describe("broadcasts list", () => {
         expect(await screen.findByText("Weekly digest")).toBeTruthy()
     })
 
+    it("keeps the rows and says so when a refresh fails", async () => {
+        vi.mocked(oapiClient.GET)
+            .mockResolvedValueOnce(ok({ results: [broadcast("b1", "Weekly digest")], total: 1 }))
+            .mockResolvedValueOnce(failed("database unavailable"))
+            .mockResolvedValue(ok({ results: [broadcast("b1", "Weekly digest")], total: 1 }))
+
+        renderList()
+        await screen.findByText("Weekly digest")
+        await queryClient.refetchQueries()
+
+        expect(await screen.findByText("Couldn't refresh broadcasts.")).toBeTruthy()
+        expect(screen.getByText("Weekly digest")).toBeTruthy()
+        await userEvent.click(screen.getByRole("button", { name: "Retry" }))
+        await waitFor(() => expect(screen.queryByText("Couldn't refresh broadcasts.")).toBeNull())
+        expect(screen.getByText("Weekly digest")).toBeTruthy()
+    })
+
     it("keeps the current page when an older response arrives late", async () => {
         const page1 = Array.from({ length: 15 }, (_, i) => broadcast(`a${i}`, `First ${i}`))
         let answerPage2: (() => void) | undefined

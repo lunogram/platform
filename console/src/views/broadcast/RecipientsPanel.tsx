@@ -124,6 +124,22 @@ export function RecipientsPanel({
                 )}
             </div>
 
+            {/* A failed refresh keeps the last loaded rows, which may be out of date. */}
+            {users && usersError && (
+                <Alert variant="destructive">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertTitle>
+                        {t("broadcast_recipients_refresh_failed", "Couldn't refresh recipients.")}
+                    </AlertTitle>
+                    <AlertDescription className="flex flex-wrap items-center gap-3">
+                        {t("refresh_failed_stale", "What's shown may be out of date.")}
+                        <Button variant="outline" size="sm" onClick={onRetryUsers}>
+                            {t("retry", "Retry")}
+                        </Button>
+                    </AlertDescription>
+                </Alert>
+            )}
+
             <div className="rounded-lg border bg-card">
                 <Table>
                     <TableHeader>
