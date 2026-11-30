@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -69,12 +70,24 @@ func newInboxHandler(
 // This allows tracking repeated actions (e.g. multiple reads of the same
 // message) as individual events.
 func PublishInboxLifecycleEvent(ctx context.Context, pub pubsub.Publisher, message *subjects.InboxMessage, eventName string) error {
-	return publishInboxEvent(ctx, pub, message, eventName, nil)
+	return publishInboxEvent(ctx, pub, message, eventName, inboxEventDetails{})
+}
+
+// inboxEventDetails is what publishInboxEvent adds to the event of an inbox
+// message.
+type inboxEventDetails struct {
+	// Data is merged into the fields describing the message.
+	Data map[string]any
+	// OccurredAt is when the event happened; nil means now.
+	OccurredAt *time.Time
+	// MsgID deduplicates the publish within the stream's duplicates window;
+	// empty publishes every time.
+	MsgID string
 }
 
 // publishInboxEvent publishes eventName for the user or organization that owns
-// message. The event data describes the message; extra adds fields to it.
-func publishInboxEvent(ctx context.Context, pub pubsub.Publisher, message *subjects.InboxMessage, eventName string, extra map[string]any) error {
+// message.
+func publishInboxEvent(ctx context.Context, pub pubsub.Publisher, message *subjects.InboxMessage, eventName string, details inboxEventDetails) error {
 	if pub == nil {
 		return fmt.Errorf("inbox events: publisher is nil")
 	}
@@ -92,23 +105,30 @@ func publishInboxEvent(ctx context.Context, pub pubsub.Publisher, message *subje
 	if message.BroadcastID != nil {
 		data["broadcast_id"] = message.BroadcastID.String()
 	}
-	maps.Copy(data, extra)
+	maps.Copy(data, details.Data)
+
+	var opts []pubsub.PublishOption
+	if details.MsgID != "" {
+		opts = append(opts, pubsub.WithMsgID(details.MsgID))
+	}
 
 	switch {
 	case message.UserID != nil:
 		return pub.Publish(ctx, schemas.UserEventsProcess(message.ProjectID), schemas.UserEvent{
-			ProjectID: message.ProjectID,
-			UserID:    *message.UserID,
-			Name:      eventName,
-			Data:      data,
-		})
+			ProjectID:  message.ProjectID,
+			UserID:     *message.UserID,
+			Name:       eventName,
+			Data:       data,
+			OccurredAt: details.OccurredAt,
+		}, opts...)
 	case message.OrganizationID != nil:
 		return pub.Publish(ctx, schemas.OrganizationEventsProcess(message.ProjectID), schemas.OrganizationEvent{
 			ProjectID:      message.ProjectID,
 			OrganizationID: *message.OrganizationID,
 			Name:           eventName,
 			Data:           data,
-		})
+			OccurredAt:     details.OccurredAt,
+		}, opts...)
 	default:
 		return fmt.Errorf("inbox events: message %s has neither user_id nor organization_id", message.ID)
 	}

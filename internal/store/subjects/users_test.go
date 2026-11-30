@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/cloudproud/graceful"
 	"github.com/google/uuid"
@@ -614,4 +615,39 @@ func TestListUsersWithDevices(t *testing.T) {
 	// Verify OAPI conversion
 	require.True(t, user1.OAPI().HasPushDevice, "user1 OAPI should have push device")
 	require.False(t, user2.OAPI().HasPushDevice, "user2 OAPI should not have push device")
+}
+
+func TestInsertUserEventOccurredAt(t *testing.T) {
+	t.Parallel()
+
+	db := NewContainerStore(t)
+	ctx := context.Background()
+	projectID := uuid.New()
+	userID, err := db.UpsertUser(ctx, projectID, UpsertUserParams{
+		Identifiers: []ExternalIDParam{{Source: "default", ExternalID: "occurred-at"}},
+	})
+	require.NoError(t, err)
+	eventID, err := db.UpsertEvent(ctx, projectID, "provider.delivered", SubjectTypeUser)
+	require.NoError(t, err)
+
+	occurredAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Microsecond)
+	_, err = db.InsertUserEvent(ctx, userID, eventID, map[string]any{"at": "provider"}, &occurredAt)
+	require.NoError(t, err)
+	_, err = db.InsertUserEvent(ctx, userID, eventID, map[string]any{"at": "now"}, nil)
+	require.NoError(t, err)
+
+	events, _, err := db.ListUserEvents(ctx, projectID, userID, store.Pagination{Limit: 10}, "")
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+
+	var backdated, current int
+	for _, event := range events {
+		if event.CreatedAt.Equal(occurredAt) {
+			backdated++
+		} else if time.Since(event.CreatedAt) < time.Minute {
+			current++
+		}
+	}
+	require.Equal(t, 1, backdated, "the provided time must be stored")
+	require.Equal(t, 1, current, "no time must mean now")
 }

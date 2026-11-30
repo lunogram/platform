@@ -57,7 +57,7 @@ func OrganizationEventsHandler(logger *zap.Logger, usrs *subjects.State, jrny *j
 			}
 		}
 
-		_, err = usrs.InsertOrganizationEvent(ctx, event.OrganizationID, event.ID, event.Data)
+		_, err = usrs.InsertOrganizationEvent(ctx, event.OrganizationID, event.ID, event.Data, event.OccurredAt)
 		if err != nil {
 			logger.Error("failed to insert organization event", zap.Error(err))
 			return err

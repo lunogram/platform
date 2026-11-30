@@ -125,7 +125,17 @@ func ProviderWebhookHandler(logger *zap.Logger, mgmt *management.State, registry
 				Data:           event.Data,
 			}
 
-			err = pub.Publish(ctx, schemas.ProvidersWebhook(projectID), webhookEvent)
+			// A provider retrying the webhook, e.g. after a lost response,
+			// resends the same events; the content-derived ID lets JetStream
+			// drop the copies within the stream's duplicates window.
+			webhookEvent.ID, err = schemas.ProviderWebhookEventID(webhookEvent)
+			if err != nil {
+				logger.Error("failed to identify webhook event", zap.Error(err))
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+
+			err = pub.Publish(ctx, schemas.ProvidersWebhook(projectID), webhookEvent, pubsub.WithMsgID("provider-webhook:"+webhookEvent.ID))
 			if err != nil {
 				logger.Error("failed to publish webhook event",
 					zap.String("event_name", event.EventName.String()),

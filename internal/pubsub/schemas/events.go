@@ -1,6 +1,8 @@
 package schemas
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -83,6 +85,9 @@ type UserEvent struct {
 	UserID      uuid.UUID      `json:"user_id"`
 	Identifiers []ExternalID   `json:"identifiers,omitempty"`
 	Data        map[string]any `json:"data"`
+	// OccurredAt is when the event happened, if that is earlier than when it
+	// is processed. Unset means now.
+	OccurredAt *time.Time `json:"occurred_at,omitempty"`
 }
 
 type User struct {
@@ -290,6 +295,9 @@ type OrganizationEvent struct {
 	OrganizationID          uuid.UUID      `json:"organization_id"`
 	OrganizationIdentifiers []ExternalID   `json:"organization_identifiers,omitempty"`
 	Data                    map[string]any `json:"data"`
+	// OccurredAt is when the event happened, if that is earlier than when it
+	// is processed. Unset means now.
+	OccurredAt *time.Time `json:"occurred_at,omitempty"`
 }
 
 // InboxMessage is the wire shape published on users.inbox.process /
@@ -649,6 +657,9 @@ func EmailRender(projectID uuid.UUID) Subject {
 
 // ProviderWebhookEvent represents a delivery event received from a provider webhook.
 type ProviderWebhookEvent struct {
+	// ID identifies the event across provider retries of the same webhook.
+	// See ProviderWebhookEventID.
+	ID         string    `json:"id,omitempty"`
 	ProjectID  uuid.UUID `json:"project_id"`
 	ProviderID uuid.UUID `json:"provider_id"`
 	Module     string    `json:"module"`
@@ -663,6 +674,20 @@ type ProviderWebhookEvent struct {
 	UserID         uuid.UUID      `json:"user_id,omitempty"` // Resolved downstream, zero if unknown
 	Timestamp      string         `json:"timestamp,omitempty"`
 	Data           map[string]any `json:"data,omitempty"`
+}
+
+// ProviderWebhookEventID derives an ID for event from its content. A provider
+// that retries a webhook resends the same payload, so a retried event gets
+// the same ID while events that differ in anything, their timestamp included,
+// do not.
+func ProviderWebhookEventID(event ProviderWebhookEvent) (string, error) {
+	event.ID = ""
+	content, err := json.Marshal(event)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // ProvidersWebhook returns the NATS subject for provider webhook events.

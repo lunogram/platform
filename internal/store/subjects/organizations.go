@@ -672,15 +672,16 @@ func (s *OrganizationsStore) listSubjectSchemas(ctx context.Context, projectID u
 	return schemas, nil
 }
 
-// InsertOrganizationEvent inserts an event occurrence for an organization.
-func (s *OrganizationsStore) InsertOrganizationEvent(ctx context.Context, organizationID uuid.UUID, eventID uuid.UUID, data map[string]any) (uuid.UUID, error) {
+// InsertOrganizationEvent inserts an event occurrence for an organization. A
+// nil occurredAt records it as happening now.
+func (s *OrganizationsStore) InsertOrganizationEvent(ctx context.Context, organizationID uuid.UUID, eventID uuid.UUID, data map[string]any, occurredAt *time.Time) (uuid.UUID, error) {
 	stmt := `
-	INSERT INTO organization_events (organization_id, event_id, data)
-	VALUES ($1, $2, $3)
+	INSERT INTO organization_events (organization_id, event_id, data, created_at)
+	VALUES ($1, $2, $3, COALESCE($4, NOW()))
 	RETURNING id`
 
 	var id uuid.UUID
-	err := s.db.GetContext(ctx, &id, stmt, organizationID, eventID, data)
+	err := s.db.GetContext(ctx, &id, stmt, organizationID, eventID, data, occurredAt)
 	if err != nil {
 		return uuid.Nil, err
 	}

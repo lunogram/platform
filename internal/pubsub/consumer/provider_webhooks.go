@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/lunogram/platform/internal/pubsub"
@@ -132,12 +133,33 @@ func (h *providerWebhooks) handle(ctx context.Context, event schemas.ProviderWeb
 
 	// The provider's payload is kept under its own key so it cannot
 	// overwrite the fields describing the inbox message.
-	return publishInboxEvent(ctx, h.pub, message, event.EventName, map[string]any{
-		"provider_id":         event.ProviderID.String(),
-		"provider_module":     event.Module,
-		"provider_message_id": event.MessageID,
-		"provider_data":       event.Data,
-	})
+	details := inboxEventDetails{
+		Data: map[string]any{
+			"provider_id":         event.ProviderID.String(),
+			"provider_module":     event.Module,
+			"provider_message_id": event.MessageID,
+			"provider_data":       event.Data,
+		},
+		OccurredAt: providerEventTime(event.Timestamp, time.Now()),
+	}
+	if event.ID != "" {
+		// A redelivery after the publish, e.g. when the ack is lost, must
+		// not record the event twice.
+		details.MsgID = "provider-event:" + event.ID
+	}
+
+	return publishInboxEvent(ctx, h.pub, message, event.EventName, details)
+}
+
+// providerEventTime returns when the provider says an event happened. A
+// missing or unparsable timestamp, or one after now, yields nil, recording the
+// event as happening when it is processed.
+func providerEventTime(timestamp string, now time.Time) *time.Time {
+	occurredAt, err := time.Parse(time.RFC3339Nano, timestamp)
+	if err != nil || occurredAt.After(now) {
+		return nil
+	}
+	return &occurredAt
 }
 
 // inboxMessage loads an inbox message that may belong to a user or an

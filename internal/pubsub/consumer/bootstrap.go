@@ -517,6 +517,11 @@ func Bootstrap(ctx graceful.Context, logger *zap.Logger, jet jetstream.JetStream
 		Discard:     jetstream.DiscardOld,
 		MaxAge:      24 * time.Hour,
 		Replicas:    1,
+		// Webhook events are published with a content-derived Msg-Id so a
+		// provider retrying the same webhook is recorded once. The window
+		// covers AhaSend's full retry schedule (about 16 minutes) and the
+		// early retries of providers that retry for longer.
+		Duplicates: 1 * time.Hour,
 	})
 
 	bootstrap.EnsureConsumer(ctx, ns.Stream(StreamProviders), jetstream.ConsumerConfig{

@@ -2,6 +2,7 @@ package consumer
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/lunogram/platform/internal/pubsub/schemas"
@@ -49,6 +50,8 @@ func TestProviderWebhooks(t *testing.T) {
 			UserInboxMessageID: userMessage.ID,
 		}))
 
+		occurredAt := time.Now().Add(-time.Minute).UTC()
+
 		h, pub := newHandler()
 		require.NoError(t, h.handle(ctx, schemas.ProviderWebhookEvent{
 			ProjectID:  projectID,
@@ -56,6 +59,7 @@ func TestProviderWebhooks(t *testing.T) {
 			Module:     "ahasend",
 			EventName:  "provider.bounced",
 			MessageID:  "aha-1",
+			Timestamp:  occurredAt.Format(time.RFC3339Nano),
 			Data:       map[string]any{"message_id": "provider-side", "classification": "InvalidRecipient"},
 		}, 1))
 
@@ -68,6 +72,8 @@ func TestProviderWebhooks(t *testing.T) {
 		require.Equal(t, "aha-1", event.Data["provider_message_id"])
 		require.Equal(t, "ahasend", event.Data["provider_module"])
 		require.Equal(t, map[string]any{"message_id": "provider-side", "classification": "InvalidRecipient"}, event.Data["provider_data"])
+		require.NotNil(t, event.OccurredAt)
+		require.True(t, occurredAt.Equal(*event.OccurredAt), "the event must keep the provider's timestamp")
 	})
 
 	t.Run("uses an echoed inbox message ID", func(t *testing.T) {
@@ -84,6 +90,22 @@ func TestProviderWebhooks(t *testing.T) {
 		event := pub.published[0].Value.(schemas.OrganizationEvent)
 		require.Equal(t, organizationID, event.OrganizationID)
 		require.Equal(t, organizationMessage.ID.String(), event.Data["message_id"])
+	})
+
+	t.Run("records an unusable provider timestamp as now", func(t *testing.T) {
+		for _, timestamp := range []string{"", "yesterday", time.Now().Add(time.Hour).Format(time.RFC3339)} {
+			h, pub := newHandler()
+			require.NoError(t, h.handle(ctx, schemas.ProviderWebhookEvent{
+				ProjectID:      projectID,
+				ProviderID:     providerID,
+				EventName:      "provider.delivered",
+				InboxMessageID: userMessage.ID,
+				Timestamp:      timestamp,
+			}, 1))
+
+			require.Len(t, pub.published, 1)
+			require.Nil(t, pub.published[0].Value.(schemas.UserEvent).OccurredAt, "timestamp %q", timestamp)
+		}
 	})
 
 	t.Run("delays an unresolved event until its last delivery", func(t *testing.T) {

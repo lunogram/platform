@@ -68,7 +68,7 @@ func UserEventsHandler(logger *zap.Logger, usrs *subjects.State, jrny *journey.S
 			}
 		}
 
-		_, err = usrs.InsertUserEvent(ctx, event.UserID, event.ID, event.Data)
+		_, err = usrs.InsertUserEvent(ctx, event.UserID, event.ID, event.Data, event.OccurredAt)
 		if err != nil {
 			logger.Error("failed to insert user event", zap.Error(err))
 			return err

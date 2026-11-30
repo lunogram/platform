@@ -300,14 +300,16 @@ func (s *UsersStore) GetUserByAnonymousID(ctx context.Context, projectID uuid.UU
 	return &user, nil
 }
 
-func (s *UsersStore) InsertUserEvent(ctx context.Context, userID uuid.UUID, eventID uuid.UUID, data map[string]any) (uuid.UUID, error) {
+// InsertUserEvent inserts an event occurrence for a user. A nil occurredAt
+// records it as happening now.
+func (s *UsersStore) InsertUserEvent(ctx context.Context, userID uuid.UUID, eventID uuid.UUID, data map[string]any, occurredAt *time.Time) (uuid.UUID, error) {
 	stmt := `
-	INSERT INTO user_events ( user_id, event_id, data)
-	VALUES ($1, $2, $3)
+	INSERT INTO user_events (user_id, event_id, data, created_at)
+	VALUES ($1, $2, $3, COALESCE($4, NOW()))
 	RETURNING id`
 
 	var id uuid.UUID
-	err := s.db.GetContext(ctx, &id, stmt, userID, eventID, data)
+	err := s.db.GetContext(ctx, &id, stmt, userID, eventID, data, occurredAt)
 	if err != nil {
 		return uuid.Nil, err
 	}

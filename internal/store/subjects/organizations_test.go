@@ -972,7 +972,7 @@ func TestInsertOrganizationEvent(t *testing.T) {
 		"seats":    100,
 		"features": []string{"sso", "audit_logs"},
 	}
-	orgEventID, err := db.InsertOrganizationEvent(ctx, orgID, eventID, eventData)
+	orgEventID, err := db.InsertOrganizationEvent(ctx, orgID, eventID, eventData, nil)
 	require.NoError(t, err)
 	require.NotEqual(t, uuid.Nil, orgEventID)
 }
@@ -995,7 +995,7 @@ func TestInsertOrganizationEventWithNilData(t *testing.T) {
 	require.NoError(t, err)
 
 	// Insert organization event with nil data
-	orgEventID, err := db.InsertOrganizationEvent(ctx, orgID, eventID, nil)
+	orgEventID, err := db.InsertOrganizationEvent(ctx, orgID, eventID, nil, nil)
 	require.NoError(t, err)
 	require.NotEqual(t, uuid.Nil, orgEventID)
 }
@@ -1022,7 +1022,7 @@ func TestInsertMultipleOrganizationEvents(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		eventIDs[i], err = db.InsertOrganizationEvent(ctx, orgID, eventID, map[string]any{
 			"user_number": i + 1,
-		})
+		}, nil)
 		require.NoError(t, err)
 	}
 

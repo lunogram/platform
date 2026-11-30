@@ -71,3 +71,31 @@ func TestJourneyStepEnteredMsgID(t *testing.T) {
 		JourneyStepEnteredMsgID(entryID, "step-2", 42),
 	)
 }
+
+func TestProviderWebhookEventID(t *testing.T) {
+	t.Parallel()
+
+	event := ProviderWebhookEvent{
+		ProjectID: uuid.New(),
+		EventName: "provider.delivered",
+		MessageID: "aha-1",
+		Timestamp: "2026-11-30T09:49:16.687031577Z",
+		Data:      map[string]any{"recipient": "a@example.com", "subject": "Hi"},
+	}
+
+	id, err := ProviderWebhookEventID(event)
+	require.NoError(t, err)
+
+	retried := event
+	retried.ID = id
+	retried.Data = map[string]any{"subject": "Hi", "recipient": "a@example.com"}
+	retriedID, err := ProviderWebhookEventID(retried)
+	require.NoError(t, err)
+	require.Equal(t, id, retriedID, "a retried webhook must keep its ID")
+
+	later := event
+	later.Timestamp = "2026-11-30T09:49:17Z"
+	laterID, err := ProviderWebhookEventID(later)
+	require.NoError(t, err)
+	require.NotEqual(t, id, laterID, "distinct events must not share an ID")
+}
