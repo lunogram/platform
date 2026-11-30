@@ -67,6 +67,7 @@ func setupClientController(t *testing.T) *testClientController {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, usrs, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{

@@ -43,6 +43,7 @@ func newBroadcastTestEnv(t *testing.T) broadcastTestEnv {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 
 	natsURL := container.RunNATS(t)
 	mgmtDB, usrsDB, _ := teststore.RunPostgreSQL(t)
@@ -223,6 +224,7 @@ func TestCreateBroadcastCampaignWithoutProvider(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 
 	natsURL := container.RunNATS(t)
 	mgmtDB, usrsDB, _ := teststore.RunPostgreSQL(t)

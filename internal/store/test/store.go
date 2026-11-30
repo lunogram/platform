@@ -28,7 +28,9 @@ func RunPostgreSQL(t *testing.T) (mgmt, usrs, jrny *sqlx.DB) {
 	require.NoError(t, subjects.Migrate(usersURI))
 	require.NoError(t, journey.Migrate(journeyURI))
 
+	// Graceful closers only run on Shutdown, not when t.Context is cancelled.
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	logger := zaptest.NewLogger(t)
 
 	mgmt, err := store.Connect(ctx, logger, mgmtURI)

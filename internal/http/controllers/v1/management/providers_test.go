@@ -30,6 +30,7 @@ func TestListProviders(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, _, _ := teststore.RunPostgreSQL(t)
 
 	projects := management.NewProjectsStore(mgmt)
@@ -89,6 +90,7 @@ func TestListProviderMeta(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, _, _ := teststore.RunPostgreSQL(t)
 
 	projects := management.NewProjectsStore(mgmt)
@@ -143,6 +145,7 @@ func TestGetProvider(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, _, _ := teststore.RunPostgreSQL(t)
 
 	projects := management.NewProjectsStore(mgmt)
@@ -193,6 +196,7 @@ func TestDeleteProvider(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, _, _ := teststore.RunPostgreSQL(t)
 
 	projects := management.NewProjectsStore(mgmt)
@@ -243,6 +247,7 @@ func TestCreateProviderWithInvalidModule(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, _, _ := teststore.RunPostgreSQL(t)
 
 	projects := management.NewProjectsStore(mgmt)
@@ -298,6 +303,7 @@ func TestUpdateProvider(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, _, _ := teststore.RunPostgreSQL(t)
 
 	projects := management.NewProjectsStore(mgmt)
@@ -408,6 +414,7 @@ func TestDeleteLockedProvider(t *testing.T) {
 
 	logger := zaptest.NewLogger(t)
 	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
 	mgmt, _, _ := teststore.RunPostgreSQL(t)
 
 	projects := management.NewProjectsStore(mgmt)

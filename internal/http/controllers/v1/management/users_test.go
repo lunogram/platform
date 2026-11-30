@@ -45,6 +45,7 @@ func TNewUsersController(t *testing.T) (*UsersController, uuid.UUID, context.Con
 	logger := zaptest.NewLogger(t)
 	ctx := t.Context()
 	gracefulCtx := graceful.NewContext(ctx)
+	t.Cleanup(gracefulCtx.Shutdown)
 	mgmtDB, usrsDB, jrnyDB := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
@@ -945,6 +946,7 @@ func TestImportUsers(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
 			gracefulCtx := graceful.NewContext(ctx)
+			t.Cleanup(gracefulCtx.Shutdown)
 			mgmtDB, usrsDB, jrnyDB := teststore.RunPostgreSQL(t)
 			cfg := config.Node{
 				Nats: config.Nats{

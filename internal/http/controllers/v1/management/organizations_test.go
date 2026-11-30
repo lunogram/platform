@@ -38,6 +38,7 @@ func setupOrganizationsController(t *testing.T) *testOrganizationsController {
 	logger := zaptest.NewLogger(t)
 	ctx := t.Context()
 	gracefulCtx := graceful.NewContext(ctx)
+	t.Cleanup(gracefulCtx.Shutdown)
 	mgmtDB, usrsDB, _ := teststore.RunPostgreSQL(t)
 	cfg := config.Node{
 		Nats: config.Nats{
