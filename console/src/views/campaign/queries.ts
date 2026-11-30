@@ -152,24 +152,30 @@ function useCampaignCache() {
     const queryClient = useQueryClient()
     const queryKey = campaignKeys.detail(project.id, campaign.id)
 
-    const updateTemplates = (update: (templates: Template[]) => Template[]) =>
-        queryClient.setQueryData<Campaign>(queryKey, (prev) =>
-            prev ? { ...prev, templates: update(prev.templates) } : prev,
-        )
+    // A campaign request still in flight would overwrite the result written
+    // below with what the server held before the mutation, so cancel it first.
+    const cancelFetch = () => queryClient.cancelQueries({ queryKey, exact: true })
 
-    const setCampaign = (campaign: Campaign) => {
+    const setCampaign = async (campaign: Campaign) => {
         campaign.templates.forEach(warnUnknownTemplateData)
+        await cancelFetch()
         queryClient.setQueryData(queryKey, campaign)
         // The list shows the campaign's name, so it is outdated now too.
         void invalidateCampaignLists(queryClient, project.id)
     }
 
-    const setTemplate = (template: Template) => {
+    const setTemplate = async (template: Template) => {
         warnUnknownTemplateData(template)
-        updateTemplates((templates) =>
-            templates.some((t) => t.id === template.id)
-                ? templates.map((t) => (t.id === template.id ? template : t))
-                : [...templates, template],
+        await cancelFetch()
+        queryClient.setQueryData<Campaign>(queryKey, (prev) =>
+            prev
+                ? {
+                      ...prev,
+                      templates: prev.templates.some((t) => t.id === template.id)
+                          ? prev.templates.map((t) => (t.id === template.id ? template : t))
+                          : [...prev.templates, template],
+                  }
+                : prev,
         )
     }
 

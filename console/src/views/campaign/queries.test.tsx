@@ -7,11 +7,18 @@ import { CampaignContext, ProjectContext } from "@/contexts"
 import { queryClient } from "@/lib/query"
 import { ApiError } from "@/oapi/unwrap"
 import type { Campaign, Project, Template } from "@/types"
-import { campaignKeys, useCreateTemplate, useUpdateCampaign, useUpdateTemplate } from "./queries"
+import {
+    campaignKeys,
+    campaignQuery,
+    useCreateTemplate,
+    useUpdateCampaign,
+    useUpdateTemplate,
+} from "./queries"
 
 vi.mock("@/api", () => ({
     default: {
         campaigns: {
+            get: vi.fn(),
             update: vi.fn(),
             templates: { create: vi.fn(), update: vi.fn() },
         },
@@ -74,6 +81,28 @@ describe("campaign mutations", () => {
         )
 
         // Any page reading the campaign, such as the details page, now sees the save.
+        expect(cached()?.templates).toEqual([saved, dutch])
+    })
+
+    it("keeps a saved template when an older campaign request finishes after the save", async () => {
+        // The console's TS lib predates Promise.withResolvers.
+        let respond: (campaign: Campaign) => void = () => {}
+        vi.mocked(api.campaigns.get).mockReturnValue(
+            new Promise<Campaign>((resolve) => (respond = resolve)),
+        )
+        const refetch = queryClient
+            .fetchQuery({ ...campaignQuery(project.id, campaign.id), staleTime: 0 })
+            .catch(() => undefined)
+
+        const saved = { ...english, data: { subject: "Hello" } } as Template
+        vi.mocked(api.campaigns.templates.update).mockResolvedValue(saved)
+        const { result } = renderHook(() => useUpdateTemplate(), { wrapper })
+        await act(() =>
+            result.current.mutateAsync({ templateId: english.id, params: { data: saved.data } }),
+        )
+        respond(campaign)
+        await refetch
+
         expect(cached()?.templates).toEqual([saved, dutch])
     })
 
