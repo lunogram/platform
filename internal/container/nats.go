@@ -11,7 +11,9 @@ import (
 func RunNATS(t *testing.T) string {
 	t.Helper()
 
-	container, err := nats.Run(t.Context(), "nats:2.9",
+	// Matches docker-compose.deps.yml. Message schedules (pubsub.At) need
+	// nats-server 2.12 or later.
+	container, err := nats.Run(t.Context(), "nats:2.12",
 		testcontainers.WithReuseByName(containerName("nats")),
 	)
 	require.NoError(t, err)
