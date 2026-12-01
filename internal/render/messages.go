@@ -23,8 +23,9 @@ var placeholderPattern = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za
 // then by full message key, groups joined with dots ({"event": {"cta": "Open"}}
 // becomes {"event.cta": "Open"}). A key may itself contain dots. Empty groups
 // and locales without strings are dropped. Errors name the locale and key
-// of a value that is neither a string nor a group, a full key defined twice,
-// or a key that is both a string and a group.
+// of an empty key (or empty dot-separated part), a value that is neither a
+// string nor a group, a full key defined twice, or a key that is both a
+// string and a group.
 func FlattenMessages(messages map[string]map[string]any) (map[string]map[string]string, error) {
 	flat := make(map[string]map[string]string, len(messages))
 	for _, locale := range slices.Sorted(maps.Keys(messages)) {
@@ -74,6 +75,11 @@ func flattenInto(flat map[string]string, prefix string, group map[string]any) er
 		full := key
 		if prefix != "" {
 			full = prefix + "." + key
+		}
+		// An empty key, or an empty part of a dotted key, would vanish
+		// when joined: {"": {"subject": "Hi"}} would store "subject".
+		if slices.Contains(strings.Split(key, "."), "") {
+			return fmt.Errorf("message %q has an empty key: keys and their dot-separated parts cannot be empty", full)
 		}
 		switch value := group[key].(type) {
 		case string:

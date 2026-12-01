@@ -416,6 +416,13 @@ func TestUpdateCampaign(t *testing.T) {
 			},
 			code: 400,
 		},
+		"rejects empty message key": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"": map[string]any{"subject": "Hello"}}},
+			},
+			code: 400,
+		},
 		"rejects non-string message": {
 			id: campaignID,
 			body: oapi.UpdateCampaignJSONRequestBody{

@@ -150,6 +150,12 @@ func TestFlattenMessages(t *testing.T) {
 		"array":                   {map[string]map[string]any{"en": {"list": []any{"a"}}}, `message "list"`},
 		"defined twice":           {map[string]map[string]any{"en": {"event.cta": "A", "event": map[string]any{"cta": "B"}}}, `locale "en": message "event.cta" is defined twice`},
 		"string and group":        {map[string]map[string]any{"en": {"event": "x", "event.cta": "Open"}}, `locale "en": message "event" is both a string and a group`},
+		"empty group key":         {map[string]map[string]any{"en": {"": map[string]any{"subject": "Hello"}}}, `locale "en": message "" has an empty key`},
+		"empty nested key":        {map[string]map[string]any{"en": {"event": map[string]any{"": "Hello"}}}, `locale "en": message "event." has an empty key`},
+		"empty string key":        {map[string]map[string]any{"nl": {"": "Hello"}}, `locale "nl": message "" has an empty key`},
+		"double dot":              {map[string]map[string]any{"en": {"a..b": "Hello"}}, `locale "en": message "a..b" has an empty key`},
+		"leading dot":             {map[string]map[string]any{"en": {"event": map[string]any{".cta": "Hello"}}}, `locale "en": message "event..cta" has an empty key`},
+		"trailing dot":            {map[string]map[string]any{"en": {"event.": map[string]any{"cta": "Hello"}}}, `locale "en": message "event." has an empty key`},
 		"nested string and group": {map[string]map[string]any{"en": {"a": map[string]any{"b": "x", "b.c": "y"}}}, `message "a.b" is both a string and a group`},
 	}
 	for name, test := range invalid {
