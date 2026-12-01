@@ -4,13 +4,101 @@ import { describe, expect, it } from "vitest"
 import {
     baseLocale,
     createTranslator,
+    flattenMessages,
     formatMessage,
     localeChain,
     messagesForLocale,
     placeholderNames,
     resolveLocale,
     resolveMessages,
+    unflattenMessages,
 } from "./messages"
+
+describe("flattenMessages", () => {
+    it("joins nested groups and dotted keys into dotted keys", () => {
+        expect(
+            flattenMessages(
+                {
+                    subject: "Welcome",
+                    event: { subject: "Welcome to {campaign.title}", "cta.label": "Open" },
+                    "event.footer": { line: "Bye" },
+                    empty: {},
+                },
+                "en",
+            ),
+        ).toEqual({
+            messages: {
+                subject: "Welcome",
+                "event.subject": "Welcome to {campaign.title}",
+                "event.cta.label": "Open",
+                "event.footer.line": "Bye",
+            },
+            error: null,
+        })
+        expect(flattenMessages({ group: { empty: {} } }, "en")).toEqual({
+            messages: {},
+            error: null,
+        })
+    })
+
+    it("rejects values that are neither text nor a group", () => {
+        expect(flattenMessages({ event: { cta: 1 } }, "nl").error).toBe(
+            'nl: "event.cta" must be text or a group of messages',
+        )
+        expect(flattenMessages({ list: ["a"] }, "nl").error).toContain('"list"')
+        expect(flattenMessages({ none: null }, "nl").error).toContain('"none"')
+    })
+
+    it("rejects keys that aren't valid message keys", () => {
+        expect(flattenMessages({ Event: { cta: "x" } }, "nl").error).toContain('nl: "Event.cta"')
+        expect(flattenMessages({ event: { "": "x" } }, "nl").error).toContain('"event."')
+        expect(flattenMessages({ __proto__x: "x" }, "nl").error).not.toBeNull()
+    })
+
+    it("rejects a key defined twice", () => {
+        expect(flattenMessages({ event: { cta: "a" }, "event.cta": "b" }, "nl").error).toBe(
+            'nl: "event.cta" is defined twice',
+        )
+    })
+
+    it("rejects a key that is both a message and a group", () => {
+        expect(flattenMessages({ event: "x", "event.cta": "y" }, "nl").error).toBe(
+            'nl: "event" is both a message and a group',
+        )
+        expect(flattenMessages({ "a.b.c": "y", a: { b: "x" } }, "nl").error).toBe(
+            'nl: "a.b" is both a message and a group',
+        )
+    })
+})
+
+describe("unflattenMessages", () => {
+    it("nests dotted keys into groups, sorted at each level", () => {
+        const nested = unflattenMessages({
+            "event.subject": "Welcome to",
+            subject: "Welcome",
+            "event.cta.label": "Open",
+        })
+        expect(nested).toEqual({
+            event: { cta: { label: "Open" }, subject: "Welcome to" },
+            subject: "Welcome",
+        })
+        expect(Object.keys(nested)).toEqual(["event", "subject"])
+        expect(Object.keys(nested.event)).toEqual(["cta", "subject"])
+    })
+
+    it("is the inverse of flattenMessages", () => {
+        const flat = { a: "1", "b.c": "2", "b.d.e": "3" }
+        expect(flattenMessages(unflattenMessages(flat), "en").messages).toEqual(flat)
+    })
+
+    it("keeps prototype-like names as own keys", () => {
+        const nested = unflattenMessages({ "a.__proto__": "x", "a.constructor": "y" })
+        expect(Object.getPrototypeOf(nested.a)).toBe(Object.prototype)
+        expect(JSON.parse(JSON.stringify(nested))).toEqual(
+            JSON.parse('{"a": {"__proto__": "x", "constructor": "y"}}'),
+        )
+    })
+})
 
 describe("localeChain", () => {
     it("tries the locale, its language, the default and its language", () => {
@@ -128,7 +216,7 @@ describe("formatMessage", () => {
 
 describe("createTranslator", () => {
     const t = createTranslator(
-        { greeting: "Hello {user.name}, {thing}" },
+        { greeting: "Hello {user.name}, {thing}", event: { subject: "Welcome to {title}" } },
         { user: { name: "Ada" } },
     )
 
@@ -136,8 +224,14 @@ describe("createTranslator", () => {
         expect(t("greeting", { thing: "welcome" })).toBe("Hello Ada, welcome")
     })
 
-    it("returns the key when it is missing", () => {
+    it("walks dotted keys into groups", () => {
+        expect(t("event.subject", { title: "Spring" })).toBe("Welcome to Spring")
+    })
+
+    it("returns the key when it is missing or a group", () => {
         expect(t("missing.key")).toBe("missing.key")
         expect(t("toString")).toBe("toString")
+        expect(t("event")).toBe("event")
+        expect(t("greeting.more")).toBe("greeting.more")
     })
 })

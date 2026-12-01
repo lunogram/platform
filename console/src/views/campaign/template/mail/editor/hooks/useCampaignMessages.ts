@@ -3,7 +3,13 @@ import { t } from "i18next"
 import { toast } from "sonner"
 import { CampaignContext, ProjectContext, TemplateContext } from "@/contexts"
 import { useProjectLocales } from "@/hooks/use-project-locales"
-import { localeChain, messagesForLocale, resolveLocale, resolveMessages } from "@/lib/messages"
+import {
+    localeChain,
+    messagesForLocale,
+    resolveLocale,
+    resolveMessages,
+    unflattenMessages,
+} from "@/lib/messages"
 import type { CampaignMessages, Locale } from "@/types"
 import { saveWith, type SaveStep } from "../../../contexts"
 import { useUpdateCampaign } from "../../../../queries"
@@ -25,10 +31,10 @@ interface UseCampaignMessagesOptions {
 export interface UseCampaignMessagesResult {
     /** The locale messages.json shows and edits: the preview locale, or the project locale it falls back to. */
     messagesLocale: string
-    /** The edited locale's messages as JSON. */
+    /** The edited locale's messages as JSON, nested in groups. */
     messagesJson: string
     handleMessagesJsonChange: (value: string) => void
-    /** Why the edited locale's JSON isn't a messages object, null when it is. */
+    /** Why the edited locale's JSON isn't valid messages, null when it is. */
     messagesError: string | null
     issues: MessageIssues
     projectLocales: Locale[]
@@ -94,11 +100,16 @@ export function useCampaignMessages({
     const messagesLocale = resolveLocale(chain, [...localeKeys, project.locale])
     const draft = drafts[messagesLocale.toLowerCase()]
     const messagesJson =
-        draft?.json ?? JSON.stringify(messagesForLocale(messages, messagesLocale) ?? {}, null, 2)
+        draft?.json ??
+        JSON.stringify(
+            unflattenMessages(messagesForLocale(messages, messagesLocale) ?? {}),
+            null,
+            2,
+        )
 
     const handleMessagesJsonChange = useCallback(
         (value: string) => {
-            const parsed = parseLocaleMessages(value)
+            const parsed = parseLocaleMessages(value, messagesLocale)
             setDrafts((current) => ({
                 ...current,
                 [messagesLocale.toLowerCase()]: {
@@ -120,7 +131,7 @@ export function useCampaignMessages({
         () => ({
             ...previewProps,
             locale: resolveLocale(chain, localeKeys),
-            messages: resolveMessages(messages, chain),
+            messages: unflattenMessages(resolveMessages(messages, chain)),
         }),
         [previewProps, chain, localeKeys, messages],
     )

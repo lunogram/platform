@@ -1,21 +1,19 @@
 import {
+    flattenMessages,
+    isPlainObject,
     localeChain,
-    MESSAGE_KEY_PATTERN,
     messagesForLocale,
     placeholderNames,
     sameLocale,
+    type FlattenedMessages,
 } from "@/lib/messages"
 import type { CampaignMessages, LocaleMessages } from "@/types"
 
-export type ParsedLocaleMessages =
-    | { messages: LocaleMessages; error: null }
-    | { messages: null; error: string }
-
 /**
- * @returns one locale's messages in the JSON text, or why it isn't one: an
- * object of message keys to text.
+ * @returns one locale's messages in the JSON text, nested groups and dotted
+ * keys flattened to dotted keys, or why they aren't valid messages.
  */
-export function parseLocaleMessages(json: string): ParsedLocaleMessages {
+export function parseLocaleMessages(json: string, locale: string): FlattenedMessages {
     let value: unknown
     try {
         value = JSON.parse(json)
@@ -23,18 +21,9 @@ export function parseLocaleMessages(json: string): ParsedLocaleMessages {
         return { messages: null, error: err instanceof Error ? err.message : String(err) }
     }
     if (!isPlainObject(value)) {
-        return { messages: null, error: "Expected an object of message keys to text" }
+        return { messages: null, error: "Expected an object of message keys to text or groups" }
     }
-    for (const [key, text] of Object.entries(value)) {
-        if (typeof text !== "string") {
-            return { messages: null, error: `"${key}" must be a string` }
-        }
-    }
-    return { messages: value as LocaleMessages, error: null }
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value)
+    return flattenMessages(value, locale)
 }
 
 /**
@@ -81,14 +70,17 @@ export function translatedKeys(code: string): Set<string> {
     return keys
 }
 
-/** @returns the paths read as `messages.<path>` in the texts (Liquid fields, code). */
+/**
+ * @returns the paths read as `messages.<path>` in the texts (Liquid fields,
+ * code), optional chaining (`messages?.event?.cta`) included.
+ */
 export function referencedMessagePaths(texts: string[]): Set<string> {
     const paths = new Set<string>()
     for (const text of texts) {
         for (const match of text.matchAll(
-            /\bmessages\.([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)/g,
+            /\bmessages\??\.([A-Za-z_][A-Za-z0-9_]*(?:\??\.[A-Za-z0-9_]+)*)/g,
         )) {
-            paths.add(match[1])
+            paths.add(match[1].replaceAll("?", ""))
         }
     }
     return paths
@@ -100,8 +92,6 @@ function pathUsesKey(path: string, key: string): boolean {
 }
 
 export interface MessageIssues {
-    /** The locale's keys that don't match the key pattern. */
-    invalidKeys: string[]
     /**
      * Keys other locales have but this one doesn't, with the locale the
      * preview falls back to, or null when no locale of the chain has the key.
@@ -167,7 +157,6 @@ export function findMessageIssues(
     }
 
     return {
-        invalidKeys: keys.filter((key) => !MESSAGE_KEY_PATTERN.test(key)),
         missingKeys,
         undefinedKeys: [
             ...[...usedKeys].filter((key) => !definedKeys.has(key)),

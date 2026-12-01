@@ -29,6 +29,7 @@ import {
 } from "./fontUtils"
 import { cleanStreamingHtml } from "./htmlUtils"
 import { createTranslator } from "@/lib/messages"
+import type { NestedMessages } from "@/types"
 
 interface CompileRequest {
     id: number
@@ -158,10 +159,10 @@ async function compile(
     }
 
     // 6. Render to HTML. Like a real send, the template gets `t` built from the
-    // resolved `messages` and the props (JSON can't carry the function).
+    // resolved, nested `messages` and the props (JSON can't carry the function).
     const messages =
         typeof previewProps.messages === "object" && previewProps.messages !== null
-            ? (previewProps.messages as Record<string, string>)
+            ? (previewProps.messages as NestedMessages)
             : {}
     const templateProps = { ...previewProps, t: createTranslator(messages, previewProps) }
     function SafeComponent(props: Record<string, unknown>) {

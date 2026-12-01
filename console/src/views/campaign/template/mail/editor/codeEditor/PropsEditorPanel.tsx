@@ -294,18 +294,11 @@ function MessagesBanner({ messages }: { messages: UseCampaignMessagesResult }) {
     ]
     if (error) {
         rows.push({
-            label: t("campaign.template.email.editor.messages.invalid", "Invalid JSON: "),
+            label: t("campaign.template.email.editor.messages.invalid", "Invalid messages: "),
             items: [error],
         })
     } else {
         rows.push(
-            {
-                label: t(
-                    "campaign.template.email.editor.messages.invalidKeys",
-                    "Invalid keys (use lowercase letters, digits and _, grouped with dots): ",
-                ),
-                items: issues.invalidKeys,
-            },
             {
                 label: t(
                     "campaign.template.email.editor.messages.undefinedKeys",

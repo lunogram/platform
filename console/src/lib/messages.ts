@@ -3,11 +3,11 @@
  *
  * These helpers implement the contract every renderer shares (the Go sender
  * and each TypeScript copy): which locales to try, which string each key
- * resolves to, and how `{path}` placeholders are filled. Keep them identical
- * to the other implementations.
+ * resolves to, how nested groups map to dotted keys, and how `{path}`
+ * placeholders are filled. Keep them identical to the other implementations.
  */
 import { cloneElement, isValidElement, type ReactElement } from "react"
-import type { CampaignMessages, LocaleMessages } from "@/types"
+import type { CampaignMessages, LocaleMessages, NestedMessages } from "@/types"
 
 /** The values `t` fills placeholders from before falling back to the props. */
 export type MessageVars = Record<string, unknown>
@@ -28,6 +28,90 @@ const PLACEHOLDER_PATTERN = /\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\}/g
 
 function hasOwn(obj: object, key: string): boolean {
     return Object.prototype.hasOwnProperty.call(obj, key)
+}
+
+/** @returns whether the value is an object that isn't an array (a JSON object). */
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+/** Sets an own property, even one named like a prototype property (`__proto__`). */
+function defineOwn(obj: object, key: string, value: unknown): void {
+    Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true })
+}
+
+export type FlattenedMessages =
+    | { messages: LocaleMessages; error: null }
+    | { messages: null; error: string }
+
+/**
+ * @returns one locale's messages with nested groups joined into dotted keys
+ * (`{ event: { cta } }` to `event.cta`), or the first reason they can't be:
+ * a value that is neither text nor a group, a key that isn't a valid message
+ * key, a key defined twice, or a key that is both a message and a group.
+ * Empty groups are dropped. Errors name the locale and the key.
+ */
+export function flattenMessages(group: Record<string, unknown>, locale: string): FlattenedMessages {
+    const flat: LocaleMessages = {}
+
+    function walk(prefix: string, current: Record<string, unknown>): string | null {
+        for (const [name, value] of Object.entries(current)) {
+            const key = prefix ? `${prefix}.${name}` : name
+            if (isPlainObject(value)) {
+                const error = walk(key, value)
+                if (error !== null) return error
+            } else if (typeof value !== "string") {
+                return `${locale}: "${key}" must be text or a group of messages`
+            } else if (!MESSAGE_KEY_PATTERN.test(key)) {
+                return `${locale}: "${key}" isn't a valid key (use lowercase letters, digits and _, grouped with dots)`
+            } else if (hasOwn(flat, key)) {
+                return `${locale}: "${key}" is defined twice`
+            } else {
+                flat[key] = value
+            }
+        }
+        return null
+    }
+
+    const error = walk("", group)
+    if (error !== null) return { messages: null, error }
+
+    for (const key of Object.keys(flat)) {
+        const parts = key.split(".")
+        for (let i = 1; i < parts.length; i++) {
+            const prefix = parts.slice(0, i).join(".")
+            if (hasOwn(flat, prefix)) {
+                return {
+                    messages: null,
+                    error: `${locale}: "${prefix}" is both a message and a group`,
+                }
+            }
+        }
+    }
+    return { messages: flat, error: null }
+}
+
+/**
+ * @returns the messages with their dotted keys nested into groups, keys sorted
+ * at each level: the inverse of {@link flattenMessages}. A key under a message
+ * that is text (which valid messages never have) stays dotted next to it.
+ */
+export function unflattenMessages(flat: LocaleMessages): NestedMessages {
+    const nested: NestedMessages = {}
+    for (const key of Object.keys(flat).sort()) {
+        const parts = key.split(".")
+        let group = nested
+        let depth = 0
+        for (; depth < parts.length - 1; depth++) {
+            const part = parts[depth]
+            if (!hasOwn(group, part)) defineOwn(group, part, {})
+            const next = group[part]
+            if (typeof next === "string") break
+            group = next
+        }
+        defineOwn(group, parts.slice(depth).join("."), flat[key])
+    }
+    return nested
 }
 
 /** @returns whether two locale keys are the same, ignoring case. */
@@ -152,12 +236,13 @@ export function formatMessage(
 }
 
 /**
- * @returns the template's `t`: it looks a key up in the resolved messages and
- * fills its placeholders from the given vars, then from the template props.
+ * @returns the template's `t`: it looks a dotted key up in the resolved,
+ * nested messages and fills its placeholders from the given vars, then from
+ * the template props. A missing key or a group returns the key.
  */
-export function createTranslator(messages: Record<string, string>, context: unknown): Translate {
+export function createTranslator(messages: NestedMessages, context: unknown): Translate {
     return (key, vars) => {
-        const text = hasOwn(messages, key) ? messages[key] : undefined
+        const text = lookupPath(messages, key)
         if (typeof text !== "string") return key
         return formatMessage(text, vars, context)
     }
