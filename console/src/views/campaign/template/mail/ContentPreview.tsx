@@ -3,7 +3,7 @@ import type { User } from "@/types"
 import { useTranslation } from "react-i18next"
 import { ProjectContext, TemplateContext } from "@/contexts"
 import { useNavigate } from "react-router"
-import { useProjectLocales } from "@/hooks/use-project-locales"
+import { useAvailableLocales } from "@/hooks/use-project-locales"
 import { Render } from "@/renderTemplates"
 import { compileEmail } from "./editor/codeEditor/compileEmail"
 import { getSystemPreviewProps } from "./editor/variableScope"
@@ -29,7 +29,7 @@ export function EmailContentPreview({ campaign, form, edit = false }: EmailSetup
     const { t } = useTranslation()
     const [selectedUser, setSelectedUser] = useState<User | null>(null)
     const [selectedLocale, setSelectedLocale] = useState(template.locale)
-    const locales = useProjectLocales(project.id)
+    const locales = useAvailableLocales(project)
     const [compiledHtml, setCompiledHtml] = useState<string>("")
     const [compileError, setCompileError] = useState<string | null>(null)
     const navigate = useNavigate()

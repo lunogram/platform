@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import { t } from "i18next"
 import { toast } from "sonner"
 import { CampaignContext, ProjectContext, TemplateContext } from "@/contexts"
-import { useProjectLocales } from "@/hooks/use-project-locales"
+import { useAvailableLocales } from "@/hooks/use-project-locales"
 import {
     localeChain,
     messagesForLocale,
@@ -10,7 +10,7 @@ import {
     resolveMessages,
     unflattenMessages,
 } from "@/lib/messages"
-import type { CampaignMessages, Locale, LocaleMessages } from "@/types"
+import type { CampaignMessages, LocaleMessages, LocaleOption } from "@/types"
 import { saveWith, type SaveStep } from "../../../contexts"
 import { useUpdateCampaign } from "../../../../queries"
 import {
@@ -41,7 +41,8 @@ export interface UseCampaignMessagesResult {
      */
     messagesError: string | null
     issues: MessageIssues
-    projectLocales: Locale[]
+    /** The locales the campaign renders in: the project's, its default locale included. */
+    projectLocales: LocaleOption[]
     /** The locale the preview is rendered for. */
     previewLocale: string
     setPreviewLocale: (locale: string) => void
@@ -75,7 +76,7 @@ export function useCampaignMessages({
     const [project] = useContext(ProjectContext)
     const [campaign] = useContext(CampaignContext)
     const [template] = useContext(TemplateContext)
-    const projectLocales = useProjectLocales(project.id)
+    const projectLocales = useAvailableLocales(project)
     const { mutateAsync: updateCampaign } = useUpdateCampaign()
 
     // The stored messages with the locales edited here laid over them. Locales
@@ -110,9 +111,9 @@ export function useCampaignMessages({
         () => localeChain(previewLocale, project.locale),
         [previewLocale, project.locale],
     )
-    // Messages are stored per project locale (or the project's default), so a
-    // preview locale the project lacks edits the locale it falls back to.
-    const messagesLocale = resolveLocale(chain, [...localeKeys, project.locale])
+    // Messages are stored per available locale, so a preview locale the
+    // project lacks edits the locale it falls back to.
+    const messagesLocale = resolveLocale(chain, localeKeys)
     const draft = drafts[messagesLocale.toLowerCase()]
     const messagesJson =
         draft?.json ??
@@ -206,10 +207,18 @@ export function useCampaignMessages({
             )
             return { ok: false, reason: "failed" }
         }
-        if (sameMessages(messages, stored)) {
-            return { ok: true }
+        const saved = sameMessages(messages, stored)
+            ? { ok: true as const }
+            : await saveWith(() => updateCampaign({ messages }))
+        if (saved.ok) {
+            // The campaign holds the submitted drafts now: retire them so its
+            // later refetches show through. A draft edited while the request
+            // was in flight is a new object and stays.
+            setDrafts((current) =>
+                Object.fromEntries(Object.entries(current).filter(([key, d]) => drafts[key] !== d)),
+            )
         }
-        return saveWith(() => updateCampaign({ messages }))
+        return saved
     }, [drafts, conflict, messages, stored, updateCampaign])
 
     return {

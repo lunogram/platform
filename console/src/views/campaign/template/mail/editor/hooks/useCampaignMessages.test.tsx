@@ -1,8 +1,11 @@
 import type { ReactNode } from "react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, renderHook } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { CampaignContext, ProjectContext, TemplateContext } from "@/contexts"
+import { projectLocalesQuery } from "@/hooks/use-project-locales"
 import type { Campaign, CampaignMessages, Locale, Project, Template } from "@/types"
+import type { SaveResult } from "../../../contexts"
 import { useCampaignMessages } from "./useCampaignMessages"
 
 const updateCampaign = vi.hoisted(() => vi.fn())
@@ -10,31 +13,32 @@ vi.mock("../../../../queries", () => ({
     useUpdateCampaign: () => ({ mutateAsync: updateCampaign }),
 }))
 
-const locales = [
-    { id: "l-en", key: "en", label: "English" },
-    { id: "l-nl", key: "nl", label: "Dutch" },
-] as Locale[]
-vi.mock("@/hooks/use-project-locales", () => ({ useProjectLocales: () => locales }))
+// The project's locales come from the query cache seeded below, never the API.
+vi.mock("@/api", () => ({ default: { locales: { search: vi.fn() } } }))
 
 const toastError = vi.hoisted(() => vi.fn())
 vi.mock("sonner", () => ({ toast: { error: toastError } }))
 
+const english = { id: "l-en", key: "en", label: "English" } as Locale
+const dutch = { id: "l-nl", key: "nl", label: "Dutch" } as Locale
 const project = { id: "project-1", locale: "en" } as Project
 const template = { id: "template-en", type: "email", locale: "en", data: {} } as unknown as Template
-const previewProps = {}
 
 // The campaign as the query has it; tests change it and rerender to refetch.
 let campaign: Campaign
+let queryClient: QueryClient
 
 function wrapper({ children }: { children: ReactNode }) {
     return (
-        <ProjectContext.Provider value={[project, () => {}]}>
-            <CampaignContext.Provider value={[campaign, () => {}]}>
-                <TemplateContext.Provider value={[template, () => {}]}>
-                    {children}
-                </TemplateContext.Provider>
-            </CampaignContext.Provider>
-        </ProjectContext.Provider>
+        <QueryClientProvider client={queryClient}>
+            <ProjectContext.Provider value={[project, () => {}]}>
+                <CampaignContext.Provider value={[campaign, () => {}]}>
+                    <TemplateContext.Provider value={[template, () => {}]}>
+                        {children}
+                    </TemplateContext.Provider>
+                </CampaignContext.Provider>
+            </ProjectContext.Provider>
+        </QueryClientProvider>
     )
 }
 
@@ -42,11 +46,17 @@ function withMessages(messages: CampaignMessages): Campaign {
     return { id: "campaign-1", templates: [template], messages } as unknown as Campaign
 }
 
-function renderMessages() {
+function withLocales(locales: Locale[]) {
+    queryClient.setQueryData(projectLocalesQuery(project.id).queryKey, locales)
+}
+
+function renderMessages(previewProps: Record<string, unknown> = {}) {
     return renderHook(() => useCampaignMessages({ code: "", previewProps }), { wrapper })
 }
 
 beforeEach(() => {
+    queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+    withLocales([english, dutch])
     updateCampaign.mockReset()
     updateCampaign.mockResolvedValue({})
     toastError.mockReset()
@@ -117,5 +127,75 @@ describe("useCampaignMessages", () => {
         }
         expect(result.current.renderProps).toEqual(expected)
         expect(result.current.renderPropsRef.current).toEqual(expected)
+    })
+
+    it("retires saved drafts, so a later refetch shows through", async () => {
+        campaign = withMessages({ en: { subject: "Hi" } })
+        const { result, rerender } = renderMessages()
+
+        act(() => result.current.handleMessagesJsonChange('{"subject": "Hello"}'))
+        await act(async () => {
+            expect(await result.current.save()).toEqual({ ok: true })
+        })
+        expect(updateCampaign).toHaveBeenCalledWith({ messages: { en: { subject: "Hello" } } })
+
+        campaign = withMessages({ en: { subject: "Hello again" } })
+        rerender()
+        expect(JSON.parse(result.current.messagesJson)).toEqual({ subject: "Hello again" })
+    })
+
+    it("retires drafts that match the stored messages without sending them", async () => {
+        campaign = withMessages({ en: { subject: "Hi" } })
+        const { result, rerender } = renderMessages()
+
+        act(() => result.current.handleMessagesJsonChange('{"subject": "Hi"}'))
+        await act(async () => {
+            expect(await result.current.save()).toEqual({ ok: true })
+        })
+        expect(updateCampaign).not.toHaveBeenCalled()
+
+        campaign = withMessages({ en: { subject: "Hello" } })
+        rerender()
+        expect(JSON.parse(result.current.messagesJson)).toEqual({ subject: "Hello" })
+    })
+
+    it("keeps a draft edited while the save was in flight", async () => {
+        campaign = withMessages({ en: { subject: "Hi" } })
+        const { result, rerender } = renderMessages()
+        // The console's TS lib predates Promise.withResolvers.
+        let finish: (value: unknown) => void = () => {}
+        updateCampaign.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+
+        act(() => result.current.handleMessagesJsonChange('{"subject": "Hello"}'))
+        let saving: Promise<SaveResult> = Promise.resolve({ ok: true })
+        act(() => {
+            saving = result.current.save()
+        })
+        act(() => result.current.handleMessagesJsonChange('{"subject": "Hello there"}'))
+        await act(async () => {
+            finish({})
+            await saving
+        })
+
+        campaign = withMessages({ en: { subject: "Hello" } })
+        rerender()
+        expect(JSON.parse(result.current.messagesJson)).toEqual({ subject: "Hello there" })
+    })
+
+    it("counts the project's default locale as available without a locale row", () => {
+        withLocales([dutch])
+        campaign = withMessages({ en: { subject: "Hi" }, nl: { subject: "Hoi" } })
+        const { result } = renderMessages({ user: { locale: "fr" } })
+
+        expect(result.current.projectLocales.map((l) => l.key)).toEqual(["en", "nl"])
+        expect(result.current.renderProps).toMatchObject({
+            locale: "en",
+            messages: { subject: "Hi" },
+        })
+        expect(result.current.messagesLocale).toBe("en")
+
+        act(() => result.current.setPreviewLocale("nl"))
+        expect(result.current.projectLocales.map((l) => l.key)).toEqual(["en", "nl"])
+        expect(result.current.renderProps).toMatchObject({ locale: "nl" })
     })
 })

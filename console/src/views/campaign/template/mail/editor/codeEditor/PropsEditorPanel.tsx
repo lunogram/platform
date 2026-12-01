@@ -297,7 +297,7 @@ function PreviewLocaleSelect({ messages }: { messages: UseCampaignMessagesResult
                     </SelectItem>
                 )}
                 {projectLocales.map((locale) => (
-                    <SelectItem key={locale.id} value={locale.key} className="text-xs">
+                    <SelectItem key={locale.key} value={locale.key} className="text-xs">
                         {locale.label}
                         <span className="ml-1.5 font-mono text-muted-foreground">{locale.key}</span>
                     </SelectItem>
