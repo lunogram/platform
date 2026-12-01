@@ -5,9 +5,10 @@ interface TabButtonProps {
     onClick: () => void
     icon: React.ReactNode
     label: string
+    className?: string
 }
 
-export function TabButton({ active, onClick, icon, label }: TabButtonProps) {
+export function TabButton({ active, onClick, icon, label, className }: TabButtonProps) {
     return (
         <button
             onClick={onClick}
@@ -17,6 +18,7 @@ export function TabButton({ active, onClick, icon, label }: TabButtonProps) {
                 active
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/30",
+                className,
             )}
         >
             {icon}

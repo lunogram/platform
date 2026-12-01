@@ -3,10 +3,11 @@ import type { User } from "@/types"
 import { useTranslation } from "react-i18next"
 import { ProjectContext, TemplateContext } from "@/contexts"
 import { useNavigate } from "react-router"
-import { useProjectLocales } from "@/hooks/use-project-locales"
+import { useAvailableLocales } from "@/hooks/use-project-locales"
 import { Render } from "@/renderTemplates"
 import { compileEmail } from "./editor/codeEditor/compileEmail"
 import { getSystemPreviewProps } from "./editor/variableScope"
+import { localeChain, resolveLocale, resolveMessages, unflattenMessages } from "@/lib/messages"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -28,7 +29,7 @@ export function EmailContentPreview({ campaign, form, edit = false }: EmailSetup
     const { t } = useTranslation()
     const [selectedUser, setSelectedUser] = useState<User | null>(null)
     const [selectedLocale, setSelectedLocale] = useState(template.locale)
-    const locales = useProjectLocales(project.id)
+    const locales = useAvailableLocales(project)
     const [compiledHtml, setCompiledHtml] = useState<string>("")
     const [compileError, setCompileError] = useState<string | null>(null)
     const navigate = useNavigate()
@@ -53,9 +54,16 @@ export function EmailContentPreview({ campaign, form, edit = false }: EmailSetup
         const abortController = new AbortController()
         abortRef.current = abortController
 
+        // Render with the campaign's messages for the user's locale, as a send would.
+        const chain = localeChain(selectedUser?.locale || template.locale, project.locale)
         const previewProps: Record<string, unknown> = {
             ...getSystemPreviewProps(),
             ...(selectedUser ? { user: selectedUser } : {}),
+            locale: resolveLocale(
+                chain,
+                locales.map((l) => l.key),
+            ),
+            messages: unflattenMessages(resolveMessages(campaign.messages ?? {}, chain)),
         }
 
         compileEmail(source, previewProps, abortController.signal)
@@ -75,7 +83,7 @@ export function EmailContentPreview({ campaign, form, edit = false }: EmailSetup
         return () => {
             abortController.abort()
         }
-    }, [source, selectedUser])
+    }, [source, selectedUser, template.locale, project.locale, locales, campaign.messages])
 
     const { subject, from, reply_to: replyTo } = form.watch()
 

@@ -9,13 +9,15 @@ import { compileEmail } from "./compileEmail"
 /**
  * Headless component that subscribes to builder stream/thread contexts
  * and runs the compile-check feedback loop when the AI finishes streaming.
+ * It compiles with the same render props as the preview (resolved messages,
+ * locale), so `t` and `messages` behave as they do there.
  * Rendered as a child so CodeEditorInner itself doesn't re-render on
  * builder state changes.
  */
 export function BuilderCompileCheck({
-    previewPropsRef,
+    renderPropsRef,
 }: {
-    previewPropsRef: React.RefObject<Record<string, unknown>>
+    renderPropsRef: React.RefObject<Record<string, unknown>>
 }) {
     const { reportCompileResult, startCompileCheck } = useBuilderActions()
     const { currentSource: builderCurrentSource } = useBuilderThread()
@@ -39,7 +41,7 @@ export function BuilderCompileCheck({
 
             void (async () => {
                 try {
-                    await compileEmail(source, previewPropsRef.current, controller.signal)
+                    await compileEmail(source, renderPropsRef.current, controller.signal)
                     if (!controller.signal.aborted) {
                         reportCompileResult({ success: true })
                     }
@@ -56,7 +58,7 @@ export function BuilderCompileCheck({
     }, [
         builderIsAgentTyping,
         builderCurrentSource,
-        previewPropsRef,
+        renderPropsRef,
         reportCompileResult,
         startCompileCheck,
     ])

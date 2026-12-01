@@ -752,9 +752,24 @@ export interface Campaign {
     transactional?: boolean
     templates: Template[]
     variables: CampaignVariable[]
+    messages?: CampaignMessages
     created_at: string
     updated_at: string
 }
+
+/** A campaign's strings: `{ localeKey: { "dotted.key": text } }`, read by every template. */
+export type CampaignMessages = Record<string, LocaleMessages>
+
+/** One locale's strings by flat, dotted key: `{ "event.subject": text }`. */
+export type LocaleMessages = Record<string, string>
+
+/** Strings grouped by nesting: `{ event: { subject: text } }`. Keys may also be dotted. */
+export interface NestedMessages {
+    [key: string]: string | NestedMessages
+}
+
+/** Campaign messages as written: per locale, nested groups and/or dotted keys. */
+export type CampaignMessagesInput = Record<string, NestedMessages>
 
 export type CampaignSendState = "pending" | "sent" | "throttled" | "failed" | "bounced" | "aborted"
 
@@ -798,7 +813,9 @@ export interface BroadcastUser {
 }
 
 export type CampaignUpdateParams = Partial<
-    Pick<Campaign, "name" | "subscription_id" | "transactional" | "variables">
+    Pick<Campaign, "name" | "subscription_id" | "transactional" | "variables"> & {
+        messages: CampaignMessagesInput
+    }
 >
 export type CampaignCreateParams = Pick<
     Campaign,

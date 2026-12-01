@@ -13,6 +13,8 @@ import { StepLayout } from "../../../StepLayout"
 import { usePreviewProps } from "../hooks/usePreviewProps"
 import { useSendTestEmail } from "../hooks/useSendTestEmail"
 import { useEmailTemplateSave } from "../hooks/useEmailTemplateSave"
+import { useCampaignMessages } from "../hooks/useCampaignMessages"
+import type { SaveStep } from "../../../contexts"
 import { BlockEditorPane } from "./BlockEditorPane"
 import { BuilderCompileCheck } from "./BuilderCompileCheck"
 import { DEFAULT_REACT_EMAIL_TEMPLATE } from "./defaultTemplate"
@@ -75,7 +77,6 @@ function CodeEditorInner() {
     // --- Extracted hooks ---
     const {
         previewProps,
-        previewPropsRef,
         propsJsonString,
         propsValidationError,
         selectedUser,
@@ -111,9 +112,14 @@ function CodeEditorInner() {
         initialBlocksData: email?.blocks ?? null,
     })
 
-    const { compiledHtml, compileError, autoPlainText } = useCompilation(code, previewProps)
+    // The preview and the test send render with the campaign's messages
+    // resolved for the preview locale, as a real send would.
+    const messages = useCampaignMessages({ code, previewProps })
+    const { renderProps, renderPropsRef, save: saveMessages } = messages
 
-    const save = useEmailTemplateSave({
+    const { compiledHtml, compileError, autoPlainText } = useCompilation(code, renderProps)
+
+    const saveTemplate = useEmailTemplateSave({
         editorMode,
         code,
         blocksData,
@@ -121,9 +127,15 @@ function CodeEditorInner() {
         customPlainText,
     })
 
+    // The step saves the campaign's messages along with the template.
+    const save = useCallback<SaveStep>(async () => {
+        const saved = await saveMessages()
+        return saved.ok ? saveTemplate() : saved
+    }, [saveMessages, saveTemplate])
+
     const { sending, handleSendTest } = useSendTestEmail({
         save,
-        previewProps,
+        previewProps: renderProps,
         projectId: project.id,
         campaignId: campaign.id,
         templateId: template.id,
@@ -176,7 +188,7 @@ function CodeEditorInner() {
                         onSendTest={handleSendTest}
                     />
 
-                    {isEnterprise && <BuilderCompileCheck previewPropsRef={previewPropsRef} />}
+                    {isEnterprise && <BuilderCompileCheck renderPropsRef={renderPropsRef} />}
 
                     <ModeSwitchDialog
                         pendingMode={pendingMode}
@@ -320,12 +332,13 @@ function CodeEditorInner() {
                                 projectId={project.id}
                                 selectedUser={selectedUser}
                                 onUserSelect={handleUserSelect}
+                                messages={messages}
                             />
                         </div>
                     </ResizablePanel>
                 </ResizablePanelGroup>
 
-                {isEnterprise && <BuilderCompileCheck previewPropsRef={previewPropsRef} />}
+                {isEnterprise && <BuilderCompileCheck renderPropsRef={renderPropsRef} />}
 
                 <ModeSwitchDialog
                     pendingMode={pendingMode}
