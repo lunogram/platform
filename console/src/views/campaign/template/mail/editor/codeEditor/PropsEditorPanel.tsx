@@ -26,7 +26,6 @@ import { cn } from "@/utils"
 import type { User } from "@/types"
 import { UserSelection } from "../../../UserSelection"
 import type { UseCampaignMessagesResult } from "../hooks/useCampaignMessages"
-import type { MessageIssues } from "../messagesValidation"
 import { TabButton } from "./TabButton"
 
 type DataTab = "props" | "messages"
@@ -225,11 +224,11 @@ export function PropsEditorPanel({
 
             {!collapsed && tab === "messages" && (
                 <div className="flex-1 min-h-0 flex flex-col">
-                    <MessagesBanner error={messages.messagesError} issues={messages.issues} />
+                    <MessagesBanner messages={messages} />
                     <div className="flex-1 min-h-0">
                         <Editor
                             key="messages"
-                            path="file:///messages.json"
+                            path={`file:///messages/${messages.messagesLocale}.json`}
                             value={messages.messagesJson}
                             defaultLanguage="json"
                             onChange={(val) => messages.handleMessagesJsonChange(val ?? "")}
@@ -279,56 +278,75 @@ function PreviewLocaleSelect({ messages }: { messages: UseCampaignMessagesResult
     )
 }
 
-/** Lists what's wrong with messages.json, in the style of the unknown-props warning. */
-function MessagesBanner({ error, issues }: { error: string | null; issues: MessageIssues }) {
+/** Lists what's wrong with the shown locale's messages, in the style of the unknown-props warning. */
+function MessagesBanner({ messages }: { messages: UseCampaignMessagesResult }) {
     const { t } = useTranslation()
+    const { messagesError: error, issues, messagesLocale, previewLocale } = messages
 
-    const rows: Array<{ label: string; items: string[] }> = error
-        ? [
-              {
-                  label: t("campaign.template.email.editor.messages.invalid", "Invalid JSON: "),
-                  items: [error],
-              },
-          ]
-        : [
-              {
-                  label: t(
-                      "campaign.template.email.editor.messages.invalidKeys",
-                      "Invalid keys (use lowercase letters, digits and _, grouped with dots): ",
-                  ),
-                  items: issues.invalidKeys,
-              },
-              {
-                  label: t(
-                      "campaign.template.email.editor.messages.unknownLocales",
-                      "Not a project locale: ",
-                  ),
-                  items: issues.unknownLocales,
-              },
-              {
-                  label: t(
-                      "campaign.template.email.editor.messages.undefinedKeys",
-                      "Used in the template but not defined: ",
-                  ),
-                  items: issues.undefinedKeys,
-              },
-              {
-                  label: t(
-                      "campaign.template.email.editor.messages.missingLocales",
-                      "Missing locales, these fall back: ",
-                  ),
-                  items: issues.missingLocales.map(
-                      ({ key, locales }) => `${key} (${locales.join(", ")})`,
-                  ),
-              },
-              {
-                  label: t(
-                      "campaign.template.email.editor.messages.unusedKeys",
-                      "Not used by the template or its fields: ",
-                  ),
-                  items: issues.unusedKeys,
-              },
-          ]
+    const rows: Array<{ label: string; items: string[] }> = [
+        {
+            label: t(
+                "campaign.template.email.editor.messages.editingFallback",
+                "The preview locale isn't a project locale, editing: ",
+            ),
+            items: sameLocale(messagesLocale, previewLocale) ? [] : [messagesLocale],
+        },
+    ]
+    if (error) {
+        rows.push({
+            label: t("campaign.template.email.editor.messages.invalid", "Invalid JSON: "),
+            items: [error],
+        })
+    } else {
+        rows.push(
+            {
+                label: t(
+                    "campaign.template.email.editor.messages.invalidKeys",
+                    "Invalid keys (use lowercase letters, digits and _, grouped with dots): ",
+                ),
+                items: issues.invalidKeys,
+            },
+            {
+                label: t(
+                    "campaign.template.email.editor.messages.undefinedKeys",
+                    "Used by the template but in no locale: ",
+                ),
+                items: issues.undefinedKeys,
+            },
+            {
+                label: t(
+                    "campaign.template.email.editor.messages.missingKeys",
+                    "Missing here, these fall back: ",
+                ),
+                items: issues.missingKeys.flatMap(({ key, fallback }) =>
+                    fallback ? [`${key} → ${fallback}`] : [],
+                ),
+            },
+            {
+                label: t(
+                    "campaign.template.email.editor.messages.missingKeysNoFallback",
+                    "Missing here, with no locale to fall back to: ",
+                ),
+                items: issues.missingKeys.flatMap(({ key, fallback }) => (fallback ? [] : [key])),
+            },
+            {
+                label: t(
+                    "campaign.template.email.editor.messages.placeholderMismatches",
+                    "Placeholders differ from other locales: ",
+                ),
+                items: issues.placeholderMismatches.map(
+                    ({ key, locales }) => `${key} (${locales.join(", ")})`,
+                ),
+            },
+            {
+                label: t(
+                    "campaign.template.email.editor.messages.unusedKeys",
+                    "Not used by the template or its fields: ",
+                ),
+                items: issues.unusedKeys,
+            },
+        )
+    }
 
     const shown = rows.filter((row) => row.items.length > 0)
     if (shown.length === 0) return null

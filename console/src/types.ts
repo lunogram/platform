@@ -757,8 +757,11 @@ export interface Campaign {
     updated_at: string
 }
 
-/** A campaign's strings: `{ key: { localeKey: text } }`, read by every template. */
-export type CampaignMessages = Record<string, Record<string, string>>
+/** A campaign's strings: `{ localeKey: { key: text } }`, read by every template. */
+export type CampaignMessages = Record<string, LocaleMessages>
+
+/** One locale's strings: `{ key: text }`. */
+export type LocaleMessages = Record<string, string>
 
 export type CampaignSendState = "pending" | "sent" | "throttled" | "failed" | "bounced" | "aborted"
 

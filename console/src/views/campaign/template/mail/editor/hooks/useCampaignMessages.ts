@@ -3,14 +3,15 @@ import { t } from "i18next"
 import { toast } from "sonner"
 import { CampaignContext, ProjectContext, TemplateContext } from "@/contexts"
 import { useProjectLocales } from "@/hooks/use-project-locales"
-import { localeChain, resolveLocale, resolveMessages } from "@/lib/messages"
+import { localeChain, messagesForLocale, resolveLocale, resolveMessages } from "@/lib/messages"
 import type { CampaignMessages, Locale } from "@/types"
 import { saveWith, type SaveStep } from "../../../contexts"
 import { useUpdateCampaign } from "../../../../queries"
 import {
     findMessageIssues,
-    parseMessages,
+    parseLocaleMessages,
     sameMessages,
+    setLocaleMessages,
     type MessageIssues,
 } from "../messagesValidation"
 
@@ -22,9 +23,12 @@ interface UseCampaignMessagesOptions {
 }
 
 export interface UseCampaignMessagesResult {
+    /** The locale messages.json shows and edits: the preview locale, or the project locale it falls back to. */
+    messagesLocale: string
+    /** The edited locale's messages as JSON. */
     messagesJson: string
     handleMessagesJsonChange: (value: string) => void
-    /** Why messages.json isn't a valid messages map, null when it is. */
+    /** Why the edited locale's JSON isn't a messages object, null when it is. */
     messagesError: string | null
     issues: MessageIssues
     projectLocales: Locale[]
@@ -33,16 +37,23 @@ export interface UseCampaignMessagesResult {
     setPreviewLocale: (locale: string) => void
     /** The preview props with the resolved `locale` and `messages`, as a real send renders them. */
     renderProps: Record<string, unknown>
-    /** Persists edited messages on the campaign. */
+    /** Persists edited messages of every locale on the campaign. */
     save: SaveStep
+}
+
+/** A locale's messages.json as typed, kept while other locales are shown. */
+interface Draft {
+    locale: string
+    json: string
+    error: string | null
 }
 
 const NO_MESSAGES: CampaignMessages = {}
 
 /**
- * Manages the campaign's messages in the email editor: editing them as JSON,
- * checking them against the project's locales and the template's code, picking
- * the preview locale, and resolving the messages the preview renders with.
+ * Manages the campaign's messages in the email editor: editing one locale at a
+ * time as JSON, checking it against the other locales and the template's code,
+ * picking the preview locale, and resolving the messages the preview renders with.
  */
 export function useCampaignMessages({
     code,
@@ -55,19 +66,11 @@ export function useCampaignMessages({
     const { mutateAsync: updateCampaign } = useUpdateCampaign()
 
     const stored = campaign.messages ?? NO_MESSAGES
-    const [messagesJson, setMessagesJson] = useState(() => JSON.stringify(stored, null, 2))
-    // The last valid messages, so the preview keeps rendering while the JSON is mid-edit.
+    // Every locale's last valid messages, so the preview keeps rendering while
+    // a locale's JSON is mid-edit.
     const [messages, setMessages] = useState<CampaignMessages>(stored)
-    const [messagesError, setMessagesError] = useState<string | null>(null)
-
-    const handleMessagesJsonChange = useCallback((value: string) => {
-        setMessagesJson(value)
-        const parsed = parseMessages(value)
-        if (parsed.error === null) {
-            setMessages(parsed.messages)
-        }
-        setMessagesError(parsed.error)
-    }, [])
+    // The typed JSON per locale (lowercased key) once edited.
+    const [drafts, setDrafts] = useState<Record<string, Draft>>({})
 
     // The preview follows the preview user's locale, else the template's. A
     // picked locale holds until that default changes, e.g. another user is picked.
@@ -82,15 +85,45 @@ export function useCampaignMessages({
     )
 
     const localeKeys = useMemo(() => projectLocales.map((l) => l.key), [projectLocales])
+    const chain = useMemo(
+        () => localeChain(previewLocale, project.locale),
+        [previewLocale, project.locale],
+    )
+    // Messages are stored per project locale (or the project's default), so a
+    // preview locale the project lacks edits the locale it falls back to.
+    const messagesLocale = resolveLocale(chain, [...localeKeys, project.locale])
+    const draft = drafts[messagesLocale.toLowerCase()]
+    const messagesJson =
+        draft?.json ?? JSON.stringify(messagesForLocale(messages, messagesLocale) ?? {}, null, 2)
 
-    const renderProps = useMemo(() => {
-        const chain = localeChain(previewLocale, project.locale)
-        return {
+    const handleMessagesJsonChange = useCallback(
+        (value: string) => {
+            const parsed = parseLocaleMessages(value)
+            setDrafts((current) => ({
+                ...current,
+                [messagesLocale.toLowerCase()]: {
+                    locale: messagesLocale,
+                    json: value,
+                    error: parsed.error,
+                },
+            }))
+            if (parsed.error === null) {
+                setMessages((current) =>
+                    setLocaleMessages(current, messagesLocale, parsed.messages),
+                )
+            }
+        },
+        [messagesLocale],
+    )
+
+    const renderProps = useMemo(
+        () => ({
             ...previewProps,
             locale: resolveLocale(chain, localeKeys),
             messages: resolveMessages(messages, chain),
-        }
-    }, [previewProps, previewLocale, project.locale, localeKeys, messages])
+        }),
+        [previewProps, chain, localeKeys, messages],
+    )
 
     // Keys may be used by Liquid fields (subject, preheader, ...) and by the
     // campaign's other templates too. This template's code is the one being edited.
@@ -107,16 +140,26 @@ export function useCampaignMessages({
     )
 
     const issues = useMemo(
-        () => findMessageIssues(messages, { projectLocales: localeKeys, code, references }),
-        [messages, localeKeys, code, references],
+        () =>
+            findMessageIssues(messages, {
+                locale: messagesLocale,
+                defaultLocale: project.locale,
+                code,
+                references,
+            }),
+        [messages, messagesLocale, project.locale, code, references],
     )
 
     const save = useCallback<SaveStep>(async () => {
-        if (messagesError !== null) {
+        const invalid = Object.values(drafts)
+            .filter((d) => d.error !== null)
+            .map((d) => d.locale)
+        if (invalid.length > 0) {
             toast.error(
                 t(
                     "campaign.template.email.editor.messages.invalid_save",
-                    "Fix messages.json before saving",
+                    "Fix messages.json ({{locales}}) before saving",
+                    { locales: invalid.join(", ") },
                 ),
             )
             return { ok: false, reason: "failed" }
@@ -125,12 +168,13 @@ export function useCampaignMessages({
             return { ok: true }
         }
         return saveWith(() => updateCampaign({ messages }))
-    }, [messagesError, messages, stored, updateCampaign])
+    }, [drafts, messages, stored, updateCampaign])
 
     return {
+        messagesLocale,
         messagesJson,
         handleMessagesJsonChange,
-        messagesError,
+        messagesError: draft?.error ?? null,
         issues,
         projectLocales,
         previewLocale,

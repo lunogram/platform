@@ -6,6 +6,8 @@ import {
     createTranslator,
     formatMessage,
     localeChain,
+    messagesForLocale,
+    placeholderNames,
     resolveLocale,
     resolveMessages,
 } from "./messages"
@@ -45,20 +47,36 @@ describe("resolveLocale", () => {
 
 describe("resolveMessages", () => {
     const messages = {
-        subject: { en: "Welcome", nl: "Welkom" },
-        cta: { en: "Open" },
-        legal: { de: "Rechtliches" },
+        en: { subject: "Welcome", cta: "Open" },
+        nl: { subject: "Welkom" },
+        de: { legal: "Rechtliches" },
     }
 
-    it("takes each key's first chain locale, ignoring case", () => {
+    it("takes each key from the first chain locale that has it, ignoring case", () => {
         expect(resolveMessages(messages, ["NL-be", "NL", "en"])).toEqual({
             subject: "Welkom",
             cta: "Open",
         })
     })
 
-    it("leaves out keys without any chain locale", () => {
+    it("leaves out keys no chain locale has", () => {
         expect(resolveMessages(messages, ["fr"])).toEqual({})
+        expect(resolveMessages(messages, ["nl"])).toEqual({ subject: "Welkom" })
+    })
+})
+
+describe("messagesForLocale", () => {
+    it("finds a locale's strings, ignoring case", () => {
+        expect(messagesForLocale({ "nl-BE": { a: "1" } }, "NL-be")).toEqual({ a: "1" })
+        expect(messagesForLocale({ en: { a: "1" } }, "nl")).toBeUndefined()
+    })
+})
+
+describe("placeholderNames", () => {
+    it("lists the placeholder paths once", () => {
+        expect(placeholderNames("{url} {campaign.title} {url} { x } {1a}")).toEqual(
+            new Set(["url", "campaign.title"]),
+        )
     })
 })
 

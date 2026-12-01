@@ -1,5 +1,5 @@
 /**
- * Campaign messages: a campaign's strings by key and then by locale key.
+ * Campaign messages: a campaign's strings by locale key and then by key.
  *
  * These helpers implement the contract every renderer shares (the Go sender
  * and each TypeScript copy): which locales to try, which string each key
@@ -7,7 +7,7 @@
  * to the other implementations.
  */
 import { cloneElement, isValidElement, type ReactElement } from "react"
-import type { CampaignMessages } from "@/types"
+import type { CampaignMessages, LocaleMessages } from "@/types"
 
 /** The values `t` fills placeholders from before falling back to the props. */
 export type MessageVars = Record<string, unknown>
@@ -72,26 +72,39 @@ export function resolveLocale(chain: string[], projectLocales: string[]): string
 }
 
 /**
- * @returns each key's text for the first locale of the chain it has. Keys
- * without any of the chain's locales are left out.
+ * @returns the strings stored for a locale, matching its key case-insensitively,
+ * or undefined when the messages don't have the locale.
  */
-export function resolveMessages(
+export function messagesForLocale(
     messages: CampaignMessages,
-    chain: string[],
-): Record<string, string> {
-    const resolved: Record<string, string> = {}
-    for (const [key, byLocale] of Object.entries(messages)) {
-        if (!byLocale || typeof byLocale !== "object") continue
-        const locales = Object.keys(byLocale)
-        for (const locale of chain) {
-            const match = locales.find((l) => sameLocale(l, locale))
-            if (match !== undefined && typeof byLocale[match] === "string") {
-                resolved[key] = byLocale[match]
-                break
+    locale: string,
+): LocaleMessages | undefined {
+    const match = Object.keys(messages).find((l) => sameLocale(l, locale))
+    const byKey = match === undefined ? undefined : messages[match]
+    return byKey && typeof byKey === "object" ? byKey : undefined
+}
+
+/**
+ * @returns each key's text from the first locale of the chain that has it.
+ * Keys none of the chain's locales have are left out.
+ */
+export function resolveMessages(messages: CampaignMessages, chain: string[]): LocaleMessages {
+    const resolved: LocaleMessages = {}
+    for (const locale of chain) {
+        const byKey = messagesForLocale(messages, locale)
+        if (!byKey) continue
+        for (const [key, text] of Object.entries(byKey)) {
+            if (typeof text === "string" && !hasOwn(resolved, key)) {
+                resolved[key] = text
             }
         }
     }
     return resolved
+}
+
+/** @returns the names of the `{path}` placeholders in a text. */
+export function placeholderNames(text: string): Set<string> {
+    return new Set(Array.from(text.matchAll(PLACEHOLDER_PATTERN), (match) => match[1]))
 }
 
 /** @returns the value at a dotted path, or undefined when any step is missing. */

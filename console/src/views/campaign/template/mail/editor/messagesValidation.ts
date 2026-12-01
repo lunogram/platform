@@ -1,15 +1,21 @@
-import { MESSAGE_KEY_PATTERN, sameLocale } from "@/lib/messages"
-import type { CampaignMessages } from "@/types"
+import {
+    localeChain,
+    MESSAGE_KEY_PATTERN,
+    messagesForLocale,
+    placeholderNames,
+    sameLocale,
+} from "@/lib/messages"
+import type { CampaignMessages, LocaleMessages } from "@/types"
 
-export type ParsedMessages =
-    | { messages: CampaignMessages; error: null }
+export type ParsedLocaleMessages =
+    | { messages: LocaleMessages; error: null }
     | { messages: null; error: string }
 
 /**
- * @returns the messages in the JSON text, or why it isn't a messages map:
- * an object of keys, each an object of locale keys to text.
+ * @returns one locale's messages in the JSON text, or why it isn't one: an
+ * object of message keys to text.
  */
-export function parseMessages(json: string): ParsedMessages {
+export function parseLocaleMessages(json: string): ParsedLocaleMessages {
     let value: unknown
     try {
         value = JSON.parse(json)
@@ -17,38 +23,52 @@ export function parseMessages(json: string): ParsedMessages {
         return { messages: null, error: err instanceof Error ? err.message : String(err) }
     }
     if (!isPlainObject(value)) {
-        return { messages: null, error: "Expected an object of message keys" }
+        return { messages: null, error: "Expected an object of message keys to text" }
     }
-    for (const [key, byLocale] of Object.entries(value)) {
-        if (!isPlainObject(byLocale)) {
-            return { messages: null, error: `"${key}" must be an object of locale keys to text` }
-        }
-        for (const [locale, text] of Object.entries(byLocale)) {
-            if (typeof text !== "string") {
-                return { messages: null, error: `"${key}.${locale}" must be a string` }
-            }
+    for (const [key, text] of Object.entries(value)) {
+        if (typeof text !== "string") {
+            return { messages: null, error: `"${key}" must be a string` }
         }
     }
-    return { messages: value as CampaignMessages, error: null }
+    return { messages: value as LocaleMessages, error: null }
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-/** @returns whether two messages maps hold the same texts, whatever their key order. */
+/**
+ * @returns the messages with a locale's strings replaced, under the given
+ * spelling of the locale key. A locale without strings is dropped.
+ */
+export function setLocaleMessages(
+    messages: CampaignMessages,
+    locale: string,
+    byKey: LocaleMessages,
+): CampaignMessages {
+    const next: CampaignMessages = {}
+    for (const [l, strings] of Object.entries(messages)) {
+        if (!sameLocale(l, locale)) next[l] = strings
+    }
+    if (Object.keys(byKey).length > 0) next[locale] = byKey
+    return next
+}
+
+/**
+ * @returns whether two messages maps hold the same texts, whatever their key
+ * order. A locale without strings counts as absent.
+ */
 export function sameMessages(a: CampaignMessages, b: CampaignMessages): boolean {
-    const keys = Object.keys(a)
-    if (keys.length !== Object.keys(b).length) return false
-    return keys.every((key) => {
-        const x = a[key]
-        const y = b[key]
+    const filled = (messages: CampaignMessages) =>
+        Object.keys(messages).filter((locale) => Object.keys(messages[locale]).length > 0)
+    const locales = filled(a)
+    if (locales.length !== filled(b).length) return false
+    return locales.every((locale) => {
+        const x = a[locale]
+        const y = b[locale]
         if (!y) return false
-        const locales = Object.keys(x)
-        return (
-            locales.length === Object.keys(y).length &&
-            locales.every((locale) => x[locale] === y[locale])
-        )
+        const keys = Object.keys(x)
+        return keys.length === Object.keys(y).length && keys.every((key) => x[key] === y[key])
     })
 }
 
@@ -74,65 +94,90 @@ export function referencedMessagePaths(texts: string[]): Set<string> {
     return paths
 }
 
+/** @returns whether a `messages.<path>` reference reads the key: the key itself, its group, or into it. */
+function pathUsesKey(path: string, key: string): boolean {
+    return path === key || key.startsWith(`${path}.`) || path.startsWith(`${key}.`)
+}
+
 export interface MessageIssues {
-    /** Keys that don't match the key pattern. */
+    /** The locale's keys that don't match the key pattern. */
     invalidKeys: string[]
-    /** Locale keys used by messages that the project doesn't have. */
-    unknownLocales: string[]
-    /** Keys without text for some project locales: those fall back. */
-    missingLocales: Array<{ key: string; locales: string[] }>
-    /** Keys the code translates that aren't defined. */
+    /**
+     * Keys other locales have but this one doesn't, with the locale the
+     * preview falls back to, or null when no locale of the chain has the key.
+     */
+    missingKeys: Array<{ key: string; fallback: string | null }>
+    /** Keys translated or `messages.<path>`s referenced that no locale defines. */
     undefinedKeys: string[]
-    /** Defined keys nothing translates or references. */
+    /** The locale's keys nothing translates or references. */
     unusedKeys: string[]
+    /** The locale's keys whose placeholders differ from the same key in other locales. */
+    placeholderMismatches: Array<{ key: string; locales: string[] }>
 }
 
 interface FindMessageIssuesOptions {
-    /** The project's locale keys. */
-    projectLocales: string[]
-    /** The template code being edited, whose `t("key")` calls must be defined. */
+    /** The locale being edited, as stored in the messages. */
+    locale: string
+    /** The project's default locale, the last stop of the fallback chain. */
+    defaultLocale: string
+    /** The template code being edited. */
     code: string
     /** Other texts that may use keys: Liquid fields and the campaign's other templates. */
     references: string[]
 }
 
-/** @returns what's wrong with, or worth knowing about, the campaign's messages. */
+/** @returns what's wrong with, or worth knowing about, one locale of the campaign's messages. */
 export function findMessageIssues(
     messages: CampaignMessages,
-    { projectLocales, code, references }: FindMessageIssuesOptions,
+    { locale, defaultLocale, code, references }: FindMessageIssuesOptions,
 ): MessageIssues {
-    const keys = Object.keys(messages)
-    const usedLocales = new Set(keys.flatMap((key) => Object.keys(messages[key])))
-    const codeKeys = translatedKeys(code)
-    const allKeys = translatedKeys([code, ...references].join("\n"))
-    const paths = referencedMessagePaths([code, ...references])
+    const own = messagesForLocale(messages, locale) ?? {}
+    const keys = Object.keys(own)
+    const others = Object.entries(messages).filter(([l]) => !sameLocale(l, locale))
+    const definedKeys = new Set(Object.values(messages).flatMap((byKey) => Object.keys(byKey)))
 
-    // A reference to a group (`messages.footer`) or into a key both use it.
+    const texts = [code, ...references]
+    const usedKeys = translatedKeys(texts.join("\n"))
+    const paths = referencedMessagePaths(texts)
     const isUsed = (key: string) =>
-        allKeys.has(key) ||
-        [...paths].some(
-            (path) => path === key || key.startsWith(`${path}.`) || path.startsWith(`${key}.`),
-        )
+        usedKeys.has(key) || [...paths].some((path) => pathUsesKey(path, key))
+
+    const fallbacks = localeChain(locale, defaultLocale).filter((l) => !sameLocale(l, locale))
+    const missingKeys: MessageIssues["missingKeys"] = []
+    for (const key of new Set(others.flatMap(([, byKey]) => Object.keys(byKey)))) {
+        if (Object.hasOwn(own, key)) continue
+        const fallback = fallbacks.find((l) => {
+            const byKey = messagesForLocale(messages, l)
+            return byKey !== undefined && Object.hasOwn(byKey, key)
+        })
+        missingKeys.push({ key, fallback: fallback ?? null })
+    }
+
+    const placeholderMismatches: MessageIssues["placeholderMismatches"] = []
+    for (const key of keys) {
+        const names = placeholderNames(own[key])
+        const locales = others
+            .filter(([, byKey]) => Object.hasOwn(byKey, key))
+            .filter(([, byKey]) => {
+                const theirs = placeholderNames(byKey[key])
+                return theirs.size !== names.size || [...names].some((name) => !theirs.has(name))
+            })
+            .map(([l]) => l)
+        if (locales.length > 0) placeholderMismatches.push({ key, locales })
+    }
 
     return {
         invalidKeys: keys.filter((key) => !MESSAGE_KEY_PATTERN.test(key)),
-        unknownLocales: [...usedLocales].filter(
-            (locale) => !projectLocales.some((l) => sameLocale(l, locale)),
-        ),
-        missingLocales:
-            projectLocales.length === 0
-                ? []
-                : keys
-                      .map((key) => ({
-                          key,
-                          locales: projectLocales.filter(
-                              (locale) =>
-                                  !Object.keys(messages[key]).some((l) => sameLocale(l, locale)),
-                          ),
-                      }))
-                      .filter(({ locales }) => locales.length > 0),
-        undefinedKeys: [...codeKeys].filter((key) => !Object.hasOwn(messages, key)),
+        missingKeys,
+        undefinedKeys: [
+            ...[...usedKeys].filter((key) => !definedKeys.has(key)),
+            ...[...paths].filter(
+                (path) =>
+                    !usedKeys.has(path) && ![...definedKeys].some((key) => pathUsesKey(path, key)),
+            ),
+        ],
         unusedKeys: keys.filter((key) => !isUsed(key)),
+        placeholderMismatches,
     }
 }
 

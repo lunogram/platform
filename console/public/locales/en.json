@@ -162,12 +162,14 @@
                     "collapse": "Collapse",
                     "messages": {
                         "previewLocale": "Preview locale",
+                        "editingFallback": "The preview locale isn't a project locale, editing: ",
                         "invalid": "Invalid JSON: ",
-                        "invalid_save": "Fix messages.json before saving",
+                        "invalid_save": "Fix messages.json ({{locales}}) before saving",
                         "invalidKeys": "Invalid keys (use lowercase letters, digits and _, grouped with dots): ",
-                        "unknownLocales": "Not a project locale: ",
-                        "undefinedKeys": "Used in the template but not defined: ",
-                        "missingLocales": "Missing locales, these fall back: ",
+                        "undefinedKeys": "Used by the template but in no locale: ",
+                        "missingKeys": "Missing here, these fall back: ",
+                        "missingKeysNoFallback": "Missing here, with no locale to fall back to: ",
+                        "placeholderMismatches": "Placeholders differ from other locales: ",
                         "unusedKeys": "Not used by the template or its fields: "
                     }
                 }
