@@ -51,8 +51,18 @@ describe("flattenMessages", () => {
 
     it("rejects keys that aren't valid message keys", () => {
         expect(flattenMessages({ Event: { cta: "x" } }, "nl").error).toContain('nl: "Event.cta"')
-        expect(flattenMessages({ event: { "": "x" } }, "nl").error).toContain('"event."')
         expect(flattenMessages({ __proto__x: "x" }, "nl").error).not.toBeNull()
+    })
+
+    it("rejects empty keys at any level, even in groups without messages", () => {
+        expect(flattenMessages({ "": { cta: "x" } }, "nl").error).toBe('nl: "" has an empty key')
+        expect(flattenMessages({ "": {} }, "nl").error).toBe('nl: "" has an empty key')
+        expect(flattenMessages({ event: { "": "x" } }, "nl").error).toBe(
+            'nl: "event." has an empty key',
+        )
+        expect(flattenMessages({ "a..b": "x" }, "nl").error).toBe('nl: "a..b" has an empty key')
+        expect(flattenMessages({ "a.": { b: {} } }, "nl").error).toBe('nl: "a." has an empty key')
+        expect(flattenMessages({ ".a": "x" }, "nl").error).toBe('nl: ".a" has an empty key')
     })
 
     it("rejects a key defined twice", () => {
@@ -189,6 +199,12 @@ describe("formatMessage", () => {
 
     it("prefers a var over a context path of the same name", () => {
         expect(formatMessage("{campaign}", { campaign: "x" }, context)).toBe("x")
+    })
+
+    it("reads placeholder paths through objects only, not arrays", () => {
+        const withList = { user: { data: { items: [{ name: "Ada" }] } } }
+        expect(formatMessage("[{user.data.items.0.name}]", undefined, withList)).toBe("[]")
+        expect(formatMessage("[{user.data.items.length}]", undefined, withList)).toBe("[]")
     })
 
     it("turns missing and null values into empty strings and primitives into text", () => {

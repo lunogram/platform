@@ -47,17 +47,21 @@ export type FlattenedMessages =
 /**
  * @returns one locale's messages with nested groups joined into dotted keys
  * (`{ event: { cta } }` to `event.cta`), or the first reason they can't be:
- * a value that is neither text nor a group, a key that isn't a valid message
- * key, a key defined twice, or a key that is both a message and a group.
- * Empty groups are dropped. Errors name the locale and the key.
+ * an empty key at any level (`""`, `"a..b"`), a value that is neither text
+ * nor a group, a key that isn't a valid message key, a key defined twice, or
+ * a key that is both a message and a group. Empty groups are dropped. Errors
+ * name the locale and the key.
  */
 export function flattenMessages(group: Record<string, unknown>, locale: string): FlattenedMessages {
     const flat: LocaleMessages = {}
 
-    function walk(prefix: string, current: Record<string, unknown>): string | null {
+    // prefix is null at the top level, so an empty top-level key isn't lost.
+    function walk(prefix: string | null, current: Record<string, unknown>): string | null {
         for (const [name, value] of Object.entries(current)) {
-            const key = prefix ? `${prefix}.${name}` : name
-            if (isPlainObject(value)) {
+            const key = prefix === null ? name : `${prefix}.${name}`
+            if (name.split(".").includes("")) {
+                return `${locale}: "${key}" has an empty key`
+            } else if (isPlainObject(value)) {
                 const error = walk(key, value)
                 if (error !== null) return error
             } else if (typeof value !== "string") {
@@ -73,7 +77,7 @@ export function flattenMessages(group: Record<string, unknown>, locale: string):
         return null
     }
 
-    const error = walk("", group)
+    const error = walk(null, group)
     if (error !== null) return { messages: null, error }
 
     for (const key of Object.keys(flat)) {
@@ -191,14 +195,17 @@ export function placeholderNames(text: string): Set<string> {
     return new Set(Array.from(text.matchAll(PLACEHOLDER_PATTERN), (match) => match[1]))
 }
 
-/** @returns the value at a dotted path, or undefined when any step is missing. */
+/**
+ * @returns the value at a dotted path through plain objects (not arrays, like
+ * the renderer and the Go sender), or undefined when any step is missing.
+ */
 function lookupPath(context: unknown, path: string): unknown {
     let value = context
     for (const part of path.split(".")) {
-        if (value === null || typeof value !== "object" || !hasOwn(value, part)) {
+        if (!isPlainObject(value) || !hasOwn(value, part)) {
             return undefined
         }
-        value = (value as Record<string, unknown>)[part]
+        value = value[part]
     }
     return value
 }

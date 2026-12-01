@@ -228,11 +228,15 @@ export function PropsEditorPanel({
                 <div className="flex-1 min-h-0 flex flex-col">
                     <MessagesBanner messages={messages} />
                     <div className="flex-1 min-h-0">
+                        {/* The session owns the locale models (see useMessagesModelDir):
+                            keep them when the tab is switched or the panel folds, so
+                            each locale's undo history survives. */}
                         <Editor
                             key="messages"
                             path={`${messagesModelDir}${messages.messagesLocale}.json`}
                             value={messages.messagesJson}
                             defaultLanguage="json"
+                            keepCurrentModel
                             onChange={(val) => messages.handleMessagesJsonChange(val ?? "")}
                             options={JSON_EDITOR_OPTIONS}
                         />
@@ -246,8 +250,8 @@ export function PropsEditorPanel({
 /**
  * @returns the directory URI of this editor session's messages.json models,
  * one per locale. Monaco keeps models globally by URI, so the directory is
- * unique to the campaign, template and session, and the session's models are
- * disposed when it ends (the open one is disposed by its editor).
+ * unique to the campaign, template and session. The models live as long as
+ * the session, across tab switches and folding, and are disposed when it ends.
  */
 function useMessagesModelDir(): string {
     const [campaign] = useContext(CampaignContext)
@@ -260,9 +264,7 @@ function useMessagesModelDir(): string {
         if (!monaco) return
         return () => {
             for (const model of monaco.editor.getModels()) {
-                if (model.uri.path.startsWith(dir) && !model.isAttachedToEditor()) {
-                    model.dispose()
-                }
+                if (model.uri.path.startsWith(dir)) model.dispose()
             }
         }
     }, [monaco, dir])
