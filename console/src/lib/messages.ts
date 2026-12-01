@@ -212,9 +212,10 @@ function lookupPath(context: unknown, path: string): unknown {
 
 /**
  * @returns the text with its `{path}` placeholders filled: from `vars` when the
- * name is one of its keys, else from the dotted path in `context`. Missing
- * values become "". When any value is a React element, the result is the
- * list of parts with each element keyed.
+ * name is one of its keys, else from the dotted path in `context`. Missing and
+ * null values, arrays and plain objects become "", like every other renderer;
+ * any other value (a number, a Date) becomes its text. When any value is a
+ * React element, the result is the list of parts with each element keyed.
  */
 export function formatMessage(
     text: string,
@@ -231,8 +232,10 @@ export function formatMessage(
         if (isValidElement(value)) {
             hasElement = true
             parts.push(cloneElement(value, { key: `t-${parts.length}` }))
+        } else if (value === null || value === undefined || isComposite(value)) {
+            parts.push("")
         } else {
-            parts.push(value === null || value === undefined ? "" : String(value))
+            parts.push(String(value))
         }
         last = match.index + match[0].length
     }
@@ -240,6 +243,14 @@ export function formatMessage(
 
     if (!hasElement) return parts.join("")
     return parts.filter((part) => part !== "")
+}
+
+/** @returns whether the value is an array or a plain object (prototype Object.prototype or null). */
+function isComposite(value: unknown): boolean {
+    if (Array.isArray(value)) return true
+    if (typeof value !== "object" || value === null) return false
+    const proto: unknown = Object.getPrototypeOf(value)
+    return proto === Object.prototype || proto === null
 }
 
 /**

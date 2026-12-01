@@ -207,6 +207,22 @@ describe("formatMessage", () => {
         expect(formatMessage("[{user.data.items.length}]", undefined, withList)).toBe("[]")
     })
 
+    it("renders arrays and plain objects as empty strings, other objects as text", () => {
+        const withData = { user: { data: { address: { city: "Zwolle" }, tags: ["a", "b"] } } }
+        expect(
+            formatMessage("[{user.data.address}][{user.data.tags}][{user}]", undefined, withData),
+        ).toBe("[][][]")
+        expect(
+            formatMessage(
+                "[{a}][{b}][{c}]",
+                { a: { x: 1 }, b: [1, 2], c: Object.create(null) },
+                withData,
+            ),
+        ).toBe("[][][]")
+        const date = new Date(Date.UTC(2026, 11, 1))
+        expect(formatMessage("[{when}]", { when: date }, withData)).toBe(`[${String(date)}]`)
+    })
+
     it("turns missing and null values into empty strings and primitives into text", () => {
         expect(
             formatMessage(

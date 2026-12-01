@@ -28,6 +28,7 @@ import type { User } from "@/types"
 import { UserSelection } from "../../../UserSelection"
 import type { UseCampaignMessagesResult } from "../hooks/useCampaignMessages"
 import { TabButton } from "./TabButton"
+import { useRetainedModelSync } from "./useRetainedModelSync"
 
 type DataTab = "props" | "messages"
 
@@ -93,6 +94,12 @@ export function PropsEditorPanel({
     const [collapsed, setCollapsed] = useState(false)
     const [tab, setTab] = useState<DataTab>("props")
     const messagesModelDir = useMessagesModelDir()
+    const messagesModelPath = `${messagesModelDir}${messages.messagesLocale}.json`
+    const messagesModel = useRetainedModelSync(
+        messages.messagesJson,
+        messagesModelPath,
+        messages.handleMessagesJsonChange,
+    )
 
     const selectTab = (next: DataTab) => {
         // Clicking the open tab folds the panel, like the header used to.
@@ -230,14 +237,16 @@ export function PropsEditorPanel({
                     <div className="flex-1 min-h-0">
                         {/* The session owns the locale models (see useMessagesModelDir):
                             keep them when the tab is switched or the panel folds, so
-                            each locale's undo history survives. */}
+                            each locale's undo history survives; useRetainedModelSync
+                            brings a kept model up to date when it is shown again. */}
                         <Editor
                             key="messages"
-                            path={`${messagesModelDir}${messages.messagesLocale}.json`}
+                            path={messagesModelPath}
                             value={messages.messagesJson}
                             defaultLanguage="json"
                             keepCurrentModel
-                            onChange={(val) => messages.handleMessagesJsonChange(val ?? "")}
+                            onMount={messagesModel.handleMount}
+                            onChange={messagesModel.handleChange}
                             options={JSON_EDITOR_OPTIONS}
                         />
                     </div>
