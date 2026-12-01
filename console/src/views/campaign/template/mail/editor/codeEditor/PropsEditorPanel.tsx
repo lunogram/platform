@@ -1,6 +1,6 @@
-import { useState } from "react"
+import { useContext, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Editor } from "@monaco-editor/react"
+import { Editor, useMonaco } from "@monaco-editor/react"
 import type { editor } from "monaco-editor"
 import {
     ChevronDown,
@@ -21,6 +21,7 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { CampaignContext, TemplateContext } from "@/contexts"
 import { sameLocale } from "@/lib/messages"
 import { cn } from "@/utils"
 import type { User } from "@/types"
@@ -91,6 +92,7 @@ export function PropsEditorPanel({
     const { t } = useTranslation()
     const [collapsed, setCollapsed] = useState(false)
     const [tab, setTab] = useState<DataTab>("props")
+    const messagesModelDir = useMessagesModelDir()
 
     const selectTab = (next: DataTab) => {
         // Clicking the open tab folds the panel, like the header used to.
@@ -228,7 +230,7 @@ export function PropsEditorPanel({
                     <div className="flex-1 min-h-0">
                         <Editor
                             key="messages"
-                            path={`file:///messages/${messages.messagesLocale}.json`}
+                            path={`${messagesModelDir}${messages.messagesLocale}.json`}
                             value={messages.messagesJson}
                             defaultLanguage="json"
                             onChange={(val) => messages.handleMessagesJsonChange(val ?? "")}
@@ -239,6 +241,33 @@ export function PropsEditorPanel({
             )}
         </div>
     )
+}
+
+/**
+ * @returns the directory URI of this editor session's messages.json models,
+ * one per locale. Monaco keeps models globally by URI, so the directory is
+ * unique to the campaign, template and session, and the session's models are
+ * disposed when it ends (the open one is disposed by its editor).
+ */
+function useMessagesModelDir(): string {
+    const [campaign] = useContext(CampaignContext)
+    const [template] = useContext(TemplateContext)
+    const [session] = useState(() => crypto.randomUUID())
+    const dir = `/campaigns/${campaign.id}/templates/${template.id}/${session}/messages/`
+    const monaco = useMonaco()
+
+    useEffect(() => {
+        if (!monaco) return
+        return () => {
+            for (const model of monaco.editor.getModels()) {
+                if (model.uri.path.startsWith(dir) && !model.isAttachedToEditor()) {
+                    model.dispose()
+                }
+            }
+        }
+    }, [monaco, dir])
+
+    return `file://${dir}`
 }
 
 /** Picks the locale the preview resolves messages for. */

@@ -61,6 +61,42 @@ export function sameMessages(a: CampaignMessages, b: CampaignMessages): boolean 
     })
 }
 
+/**
+ * @returns why the campaign's messages as a whole can't be saved, or null:
+ * two locale keys that differ only in case, or a key that is text in one
+ * locale and a group in another (templates see the messages nested, so the
+ * two can't both exist). Mirrors the API's checks across locales.
+ */
+export function findMessagesConflict(messages: CampaignMessages): string | null {
+    const seen = new Map<string, string>()
+    for (const locale of Object.keys(messages)) {
+        const other = seen.get(locale.toLowerCase())
+        if (other !== undefined) {
+            return `Locales "${other}" and "${locale}" are the same locale`
+        }
+        seen.set(locale.toLowerCase(), locale)
+    }
+
+    // The first locale defining each key, then every key's group prefixes.
+    const textIn = new Map<string, string>()
+    for (const [locale, byKey] of Object.entries(messages)) {
+        for (const key of Object.keys(byKey)) {
+            if (!textIn.has(key)) textIn.set(key, locale)
+        }
+    }
+    for (const [key, groupLocale] of textIn) {
+        const parts = key.split(".")
+        for (let i = 1; i < parts.length; i++) {
+            const prefix = parts.slice(0, i).join(".")
+            const textLocale = textIn.get(prefix)
+            if (textLocale !== undefined) {
+                return `"${prefix}" is text in ${textLocale} but a group in ${groupLocale} ("${key}")`
+            }
+        }
+    }
+    return null
+}
+
 /** @returns the keys passed as a string literal to `t(...)` in the code. */
 export function translatedKeys(code: string): Set<string> {
     const keys = new Set<string>()

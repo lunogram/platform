@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
     findMessageIssues,
+    findMessagesConflict,
     parseLocaleMessages,
     sameMessages,
     setLocaleMessages,
@@ -40,6 +41,33 @@ describe("parseLocaleMessages", () => {
         ).toContain("twice")
         expect(parseLocaleMessages('{"event": "a", "event.cta": "b"}', "nl").error).toContain(
             "both a message and a group",
+        )
+    })
+})
+
+describe("findMessagesConflict", () => {
+    it("accepts locales that agree on what is text and what is a group", () => {
+        expect(
+            findMessagesConflict({
+                en: { subject: "Hi", "event.cta": "Open" },
+                nl: { "event.cta": "Open", "event.title": "Titel" },
+            }),
+        ).toBeNull()
+        expect(findMessagesConflict({})).toBeNull()
+    })
+
+    it("rejects a key that is text in one locale and a group in another", () => {
+        expect(findMessagesConflict({ en: { event: "x" }, nl: { "event.cta": "y" } })).toBe(
+            '"event" is text in en but a group in nl ("event.cta")',
+        )
+        expect(findMessagesConflict({ nl: { "a.b.c": "y" }, en: { "a.b": "x" } })).toBe(
+            '"a.b" is text in en but a group in nl ("a.b.c")',
+        )
+    })
+
+    it("rejects locale keys that differ only in case", () => {
+        expect(findMessagesConflict({ en: { a: "1" }, EN: { b: "2" } })).toBe(
+            'Locales "en" and "EN" are the same locale',
         )
     })
 })

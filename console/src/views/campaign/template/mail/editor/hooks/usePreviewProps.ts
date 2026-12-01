@@ -10,7 +10,6 @@ import {
 
 export interface UsePreviewPropsResult {
     previewProps: Record<string, unknown>
-    previewPropsRef: React.RefObject<Record<string, unknown>>
     propsJsonString: string
     propsValidationError: string | null
     selectedUser: User | null
@@ -35,12 +34,6 @@ export function usePreviewProps(variableGroups: VariableGroup[]): UsePreviewProp
     const [propsValidationError, setPropsValidationError] = useState<string | null>(null)
     const [previewProps, setPreviewProps] = useState<Record<string, unknown>>(defaultPreviewProps)
     const [selectedUser, setSelectedUser] = useState<User | null>(null)
-
-    // Keep a ref to previewProps so BuilderCompileCheck can read without re-renders
-    const previewPropsRef = useRef(previewProps)
-    useEffect(() => {
-        previewPropsRef.current = previewProps
-    }, [previewProps])
 
     // When variable groups change, regenerate defaults — but only if user hasn't customised
     const prevDefaultsRef = useRef<string>(JSON.stringify(defaultPreviewProps, null, 2))
@@ -96,7 +89,6 @@ export function usePreviewProps(variableGroups: VariableGroup[]): UsePreviewProp
 
     return {
         previewProps,
-        previewPropsRef,
         propsJsonString,
         propsValidationError,
         selectedUser,

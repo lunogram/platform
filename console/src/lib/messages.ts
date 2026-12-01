@@ -93,23 +93,23 @@ export function flattenMessages(group: Record<string, unknown>, locale: string):
 
 /**
  * @returns the messages with their dotted keys nested into groups, keys sorted
- * at each level: the inverse of {@link flattenMessages}. A key under a message
- * that is text (which valid messages never have) stays dotted next to it.
+ * at each level: the inverse of {@link flattenMessages}. Like the Go
+ * `UnflattenMessages`, a key beneath one that is text (which valid messages
+ * never have) is left out, so the result never mixes a string and a group.
  */
 export function unflattenMessages(flat: LocaleMessages): NestedMessages {
     const nested: NestedMessages = {}
-    for (const key of Object.keys(flat).sort()) {
+    keys: for (const key of Object.keys(flat).sort()) {
         const parts = key.split(".")
         let group = nested
-        let depth = 0
-        for (; depth < parts.length - 1; depth++) {
-            const part = parts[depth]
+        for (const part of parts.slice(0, -1)) {
             if (!hasOwn(group, part)) defineOwn(group, part, {})
             const next = group[part]
-            if (typeof next === "string") break
+            if (typeof next === "string") continue keys
             group = next
         }
-        defineOwn(group, parts.slice(depth).join("."), flat[key])
+        const leaf = parts[parts.length - 1]
+        if (!hasOwn(group, leaf)) defineOwn(group, leaf, flat[key])
     }
     return nested
 }

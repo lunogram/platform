@@ -165,6 +165,7 @@
                         "editingFallback": "The preview locale isn't a project locale, editing: ",
                         "invalid": "Invalid messages: ",
                         "invalid_save": "Fix messages.json ({{locales}}) before saving",
+                        "conflict_save": "Fix messages.json before saving: {{reason}}",
                         "undefinedKeys": "Used by the template but in no locale: ",
                         "missingKeys": "Missing here, these fall back: ",
                         "missingKeysNoFallback": "Missing here, with no locale to fall back to: ",

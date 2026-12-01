@@ -77,7 +77,6 @@ function CodeEditorInner() {
     // --- Extracted hooks ---
     const {
         previewProps,
-        previewPropsRef,
         propsJsonString,
         propsValidationError,
         selectedUser,
@@ -116,7 +115,7 @@ function CodeEditorInner() {
     // The preview and the test send render with the campaign's messages
     // resolved for the preview locale, as a real send would.
     const messages = useCampaignMessages({ code, previewProps })
-    const { renderProps, save: saveMessages } = messages
+    const { renderProps, renderPropsRef, save: saveMessages } = messages
 
     const { compiledHtml, compileError, autoPlainText } = useCompilation(code, renderProps)
 
@@ -189,7 +188,7 @@ function CodeEditorInner() {
                         onSendTest={handleSendTest}
                     />
 
-                    {isEnterprise && <BuilderCompileCheck previewPropsRef={previewPropsRef} />}
+                    {isEnterprise && <BuilderCompileCheck renderPropsRef={renderPropsRef} />}
 
                     <ModeSwitchDialog
                         pendingMode={pendingMode}
@@ -339,7 +338,7 @@ function CodeEditorInner() {
                     </ResizablePanel>
                 </ResizablePanelGroup>
 
-                {isEnterprise && <BuilderCompileCheck previewPropsRef={previewPropsRef} />}
+                {isEnterprise && <BuilderCompileCheck renderPropsRef={renderPropsRef} />}
 
                 <ModeSwitchDialog
                     pendingMode={pendingMode}

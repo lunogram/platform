@@ -91,6 +91,12 @@ describe("unflattenMessages", () => {
         expect(flattenMessages(unflattenMessages(flat), "en").messages).toEqual(flat)
     })
 
+    it("leaves out keys beneath a key that is text, like the Go UnflattenMessages", () => {
+        expect(
+            unflattenMessages({ event: "x", "event.cta": "y", "event.cta.label": "z", other: "o" }),
+        ).toEqual({ event: "x", other: "o" })
+    })
+
     it("keeps prototype-like names as own keys", () => {
         const nested = unflattenMessages({ "a.__proto__": "x", "a.constructor": "y" })
         expect(Object.getPrototypeOf(nested.a)).toBe(Object.prototype)
