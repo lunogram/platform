@@ -4,6 +4,7 @@ import { compile, createTranslator, renderTemplate } from "./compiler.ts";
 
 const props = {
   user: { email: "jane@example.com", data: { first_name: "Jane", age: 42, vip: true, none: null } },
+  tags: ["a", "b"],
   campaign: { title: "Spring" },
   now: "2026-01-02T03:04:05Z",
   locale: "en",
@@ -41,6 +42,17 @@ Deno.test("t prefers vars over props", () => {
   strictEqual(t("subject", { "user.data.first_name": "Joe" }), "Welcome, Joe");
   strictEqual(t("manage", { url: "here", other: 3 }), "Manage here or 3.");
   strictEqual(t("manage", { url: null }), "Manage  or .");
+});
+
+Deno.test("t renders arrays and plain objects as empty", () => {
+  const t = createTranslator(messages, props);
+  strictEqual(t("manage", { url: { a: 1 }, other: [1, 2] }), "Manage  or .");
+  strictEqual(t("manage", { url: Object.create(null), other: [] }), "Manage  or .");
+  strictEqual(createTranslator({ m: "[{user.data}] [{tags}] [{user}]" }, props)("m"), "[] [] []");
+
+  // Other objects keep their text.
+  const when = new Date(Date.UTC(2026, 0, 2, 3, 4, 5));
+  strictEqual(t("manage", { url: when, other: new URL("https://example.com/p") }), `Manage ${String(when)} or https://example.com/p.`);
 });
 
 Deno.test("t returns the key when missing", () => {

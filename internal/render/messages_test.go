@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -207,6 +208,10 @@ func TestFillPlaceholders(t *testing.T) {
 		},
 		"campaign": map[string]any{"title": "Spring"},
 		"labels":   map[string]string{"cta": "Shop"},
+		"tags":     []any{"a", "b"},
+		"ids":      []string{"1", "2"},
+		"name":     ptr("Jane"),
+		"id":       uuid.MustParse("6f1c2a5e-8f4b-4c1e-9a2d-3b7e5c9d0f12"),
 		"now":      now,
 	}
 
@@ -232,6 +237,16 @@ func TestFillPlaceholders(t *testing.T) {
 		"time":              {"{now}", nil, "2026-01-02T03:04:05Z"},
 		"not a placeholder": {"{ user } {1abc} {a..b} {}", nil, "{ user } {1abc} {a..b} {}"},
 		"liquid untouched":  {"{{ user.email }}", nil, "{{ user.email }}"},
+		"object":            {"[{user.data}]", nil, "[]"},
+		"string map object": {"[{labels}]", nil, "[]"},
+		"array":             {"[{tags}]", nil, "[]"},
+		"string array":      {"[{ids}]", nil, "[]"},
+		"object var":        {"[{x}]", map[string]any{"x": map[string]any{"a": 1}}, "[]"},
+		"array var":         {"[{x}]", map[string]any{"x": []int{1, 2}}, "[]"},
+		"struct var":        {"[{x}]", map[string]any{"x": struct{ A int }{1}}, "[]"},
+		"pointer":           {"{name}", nil, "Jane"},
+		"nil pointer var":   {"[{x}]", map[string]any{"x": (*string)(nil)}, "[]"},
+		"stringer":          {"{id}", nil, "6f1c2a5e-8f4b-4c1e-9a2d-3b7e5c9d0f12"},
 	}
 
 	for name, test := range tests {

@@ -159,7 +159,9 @@ function lookupPath(context: Record<string, unknown>, path: string): unknown {
  * (`t("event.subject")`); a missing path, or one that ends at a group,
  * returns the key itself. Each `{path}` placeholder takes vars[path] when
  * path is an own key of vars, else the dot-separated path looked up in
- * props; null and missing values become "".
+ * props. A React element becomes a part of the result; null, missing,
+ * array and plain object values become "", as in the backend; any other
+ * value (a Date, say) becomes String(value).
  */
 export function createTranslator(
   messages: Record<string, unknown>,
@@ -191,7 +193,7 @@ export function createTranslator(
         parts.push(React.cloneElement(value, { key: String(parts.length) }));
         hasElement = true;
       } else {
-        text += value === null || value === undefined ? "" : String(value);
+        text += placeholderText(value);
       }
     }
     text += message.slice(last);
@@ -202,4 +204,14 @@ export function createTranslator(
     if (text) parts.push(text);
     return parts;
   };
+}
+
+/** The text of a placeholder value: arrays and plain objects have none. */
+function placeholderText(value: unknown): string {
+  if (value === null || value === undefined || Array.isArray(value)) return "";
+  if (typeof value === "object") {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype === Object.prototype || prototype === null) return "";
+  }
+  return String(value);
 }

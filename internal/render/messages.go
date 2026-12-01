@@ -3,6 +3,7 @@ package render
 import (
 	"fmt"
 	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -242,7 +243,8 @@ func ResolveMessages(messages map[string]map[string]string, chain []string) map[
 
 // FillPlaceholders replaces every "{path}" placeholder of text. A path that
 // is a key of vars takes that value; any other path is looked up, by its
-// dot-separated segments, in data. Missing and nil values become "".
+// dot-separated segments, in data. Missing and nil values, objects and
+// arrays become "".
 func FillPlaceholders(text string, vars, data map[string]any) string {
 	if !strings.Contains(text, "{") {
 		return text
@@ -291,8 +293,22 @@ func placeholderString(value any) string {
 	case time.Time:
 		// Matches the JSON encoding the email renderer receives.
 		return v.Format(time.RFC3339Nano)
+	case fmt.Stringer:
+		return v.String()
+	}
+
+	// Objects and arrays have no text of their own: they render as "", as
+	// in the email renderer's t().
+	switch reflected := reflect.ValueOf(value); reflected.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		if reflected.IsNil() {
+			return ""
+		}
+		return placeholderString(reflected.Elem().Interface())
+	case reflect.Map, reflect.Slice, reflect.Array, reflect.Struct, reflect.Func, reflect.Chan:
+		return ""
 	default:
-		return fmt.Sprint(v)
+		return fmt.Sprint(value)
 	}
 }
 
