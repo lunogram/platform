@@ -131,6 +131,11 @@ describe("localeChain", () => {
         expect(localeChain("", "en")).toEqual(["en"])
     })
 
+    it("trims the locales, like the Go LocaleChain", () => {
+        expect(localeChain(" nl-BE ", " en ")).toEqual(["nl-BE", "nl", "en"])
+        expect(localeChain("   ", "en")).toEqual(["en"])
+    })
+
     it("takes the part before the first dash as the language", () => {
         expect(baseLocale("zh-Hant-TW")).toBe("zh")
         expect(baseLocale("de")).toBe("de")

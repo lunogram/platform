@@ -131,13 +131,13 @@ export function baseLocale(locale: string): string {
 
 /**
  * @returns the locales to try, in order, for a wanted locale: the locale, its
- * language, the project's default locale and its language, without duplicates.
- * Without a wanted locale the chain starts at the default.
+ * language, the project's default locale and its language, trimmed and without
+ * duplicates. Without a wanted locale the chain starts at the default.
  */
 export function localeChain(wanted: string | null | undefined, defaultLocale: string): string[] {
-    const candidates = wanted
-        ? [wanted, baseLocale(wanted), defaultLocale, baseLocale(defaultLocale)]
-        : [defaultLocale, baseLocale(defaultLocale)]
+    const want = wanted?.trim() ?? ""
+    const fallback = defaultLocale.trim()
+    const candidates = [want, baseLocale(want), fallback, baseLocale(fallback)]
     const chain: string[] = []
     for (const locale of candidates) {
         if (locale && !chain.some((l) => sameLocale(l, locale))) {

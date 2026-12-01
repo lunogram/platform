@@ -55,6 +55,9 @@ const JSON_EDITOR_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
     formatOnType: true,
 }
 
+/** Tabs keep their usual size from a 28rem wide pane up, and tighten below it. */
+const COMPACT_TAB = "gap-1.5 px-2.5 @md:gap-2 @md:px-4"
+
 interface PropsEditorPanelProps {
     /** Current JSON string displayed in the editor */
     value: string
@@ -111,20 +114,24 @@ export function PropsEditorPanel({
 
     return (
         <div className={cn("flex flex-col border-t bg-background", collapsed ? "h-auto" : "h-70")}>
-            {/* Header bar */}
-            <div className="flex items-center justify-between border-b bg-background px-1">
+            {/* Header bar. In a narrow pane (under 28rem) the tabs tighten up, and
+                the pickers move to a second row once less than 12rem is left
+                beside the tabs, so both stay reachable. */}
+            <div className="@container flex flex-wrap items-center border-b bg-background px-1">
                 <div className="flex items-center shrink-0">
                     <TabButton
                         active={tab === "props"}
                         onClick={() => selectTab("props")}
                         icon={<Braces className="h-4 w-4" />}
                         label="props.json"
+                        className={COMPACT_TAB}
                     />
                     <TabButton
                         active={tab === "messages"}
                         onClick={() => selectTab("messages")}
                         icon={<Languages className="h-4 w-4" />}
                         label="messages.json"
+                        className={COMPACT_TAB}
                     />
                     <button
                         onClick={() => setCollapsed((c) => !c)}
@@ -143,7 +150,7 @@ export function PropsEditorPanel({
                     </button>
                 </div>
 
-                <div className="flex items-center gap-2 pr-2 min-w-0">
+                <div className="flex grow basis-0 min-w-48 items-center justify-end gap-2 pr-2 py-1">
                     {!collapsed && error && (
                         <Tooltip>
                             <TooltipTrigger asChild>
