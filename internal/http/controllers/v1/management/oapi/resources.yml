@@ -7677,9 +7677,11 @@ components:
         Keys are joined with dots into the stored full keys (`event` > `subject`
         becomes `event.subject`); a key may itself contain dots. Every full key
         must match `^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$` and be defined once, and a
-        key cannot be both a string and a group. Empty groups and locales without
-        strings are dropped. The map replaces the stored one; leave it out to keep
-        it.
+        key cannot be both a string and a group, also not across locales (a string
+        `event` in one locale and `event.cta` in another). Locale keys are the
+        project's locales, each given once regardless of case. Empty groups and
+        locales without strings are dropped. The map replaces the stored one;
+        leave it out to keep it.
       additionalProperties:
         type: object
         additionalProperties: {}

@@ -3359,6 +3359,51 @@ export interface components {
             /** @example false */
             transactional?: boolean;
             variables?: components["schemas"]["CampaignVariable"][];
+            messages?: components["schemas"]["CampaignMessagesInput"];
+        };
+        /**
+         * @description The campaign's strings as stored: by locale key and then by full message key, with groups joined by dots (`event.subject`). Every template of the campaign reads them for the recipient's locale, nested back into groups: React Email templates with the `t(key, vars)` prop (`t("event.subject")`), Liquid fields (subject, preheader, ...) with `{{ messages.<key> }}` (`{{ messages.event.subject }}`). `{path}` placeholders resolve from the vars given to `t`, then from the render data (`{campaign.title}`, `{user.data.name}`). A key the recipient's locale doesn't have falls back to its base language (`nl-BE` to `nl`) and then to the project's default locale.
+         * @example {
+         *       "en": {
+         *         "subject": "Welcome, {user.data.first_name}",
+         *         "event.subject": "Welcome to {campaign.title}",
+         *         "event.cta": "Open your account"
+         *       },
+         *       "nl": {
+         *         "subject": "Welkom, {user.data.first_name}",
+         *         "event.subject": "Welkom bij {campaign.title}",
+         *         "event.cta": "Open je account"
+         *       }
+         *     }
+         */
+        CampaignMessages: {
+            [key: string]: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * @description The campaign's strings to store, by locale key. Each locale is an object whose values are a string or a group: a nested object of the same form. Keys are joined with dots into the stored full keys (`event` > `subject` becomes `event.subject`); a key may itself contain dots. Every full key must match `^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$` and be defined once, and a key cannot be both a string and a group, also not across locales (a string `event` in one locale and `event.cta` in another). Locale keys are the project's locales, each given once regardless of case. Empty groups and locales without strings are dropped. The map replaces the stored one; leave it out to keep it.
+         * @example {
+         *       "en": {
+         *         "subject": "Welcome, {user.data.first_name}",
+         *         "event": {
+         *           "subject": "Welcome to {campaign.title}",
+         *           "cta": "Open your account"
+         *         }
+         *       },
+         *       "nl": {
+         *         "subject": "Welkom, {user.data.first_name}",
+         *         "event": {
+         *           "subject": "Welkom bij {campaign.title}",
+         *           "cta": "Open je account"
+         *         }
+         *       }
+         *     }
+         */
+        CampaignMessagesInput: {
+            [key: string]: {
+                [key: string]: unknown;
+            };
         };
         CampaignVariable: {
             /**
@@ -3442,6 +3487,7 @@ export interface components {
             transactional: boolean;
             templates: components["schemas"]["Template"][];
             variables?: components["schemas"]["CampaignVariable"][];
+            messages?: components["schemas"]["CampaignMessages"];
             delivery: components["schemas"]["Delivery"];
             /**
              * @description Whether the campaign has been archived

@@ -288,14 +288,6 @@ func (srv *CampaignsController) UpdateCampaign(w http.ResponseWriter, r *http.Re
 			return
 		}
 
-		project, err := srv.mgmt.ProjectsStore.GetProject(ctx, projectID, nil)
-		if err != nil {
-			logger.Error("failed to get project", zap.Error(err))
-			oapi.WriteProblem(w, err)
-			return
-		}
-		locales = append(locales, project.Locale)
-
 		flat, err := render.FlattenMessages(*body.Messages)
 		if err != nil {
 			oapi.WriteProblem(w, problem.ErrBadRequest(problem.Describe(err.Error())))

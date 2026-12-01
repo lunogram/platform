@@ -128,12 +128,17 @@ func (s *LocalesStore) GetLocale(ctx context.Context, projectID uuid.UUID, local
 	return &locale, nil
 }
 
-// ListLocaleKeys returns the keys of every locale of the project.
+// ListLocaleKeys returns the keys of every locale of the project, including
+// the project's default locale, which need not have a locale row.
 func (s *LocalesStore) ListLocaleKeys(ctx context.Context, projectID uuid.UUID) ([]string, error) {
 	query := `
 	SELECT key
 	FROM locales
 	WHERE project_id = $1
+	UNION
+	SELECT locale
+	FROM projects
+	WHERE id = $1 AND locale <> ''
 	ORDER BY key`
 
 	var keys []string

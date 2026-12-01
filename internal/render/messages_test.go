@@ -263,6 +263,17 @@ func TestValidateMessages(t *testing.T) {
 	for _, messages := range invalid {
 		require.Error(t, ValidateMessages(messages, locales), "%v", messages)
 	}
+
+	// The same locale in different case.
+	err := ValidateMessages(map[string]map[string]string{"en": {"subject": "Hi"}, "EN": {"cta": "Open"}}, locales)
+	require.ErrorContains(t, err, `locale "en" is given twice`)
+
+	// A key that is a string in one locale and a group in another.
+	err = ValidateMessages(map[string]map[string]string{"en": {"event": "x"}, "nl-BE": {"event.cta": "y"}}, locales)
+	require.EqualError(t, err, `message "event" in locale "en" is a string, but "event.cta" in locale "nl-BE" makes it a group`)
+
+	err = ValidateMessages(map[string]map[string]string{"en": {"event.cta": "y"}, "nl-BE": {"event": "x"}}, locales)
+	require.EqualError(t, err, `message "event" in locale "nl-BE" is a string, but "event.cta" in locale "en" makes it a group`)
 }
 
 func TestLocalize(t *testing.T) {

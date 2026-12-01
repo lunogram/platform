@@ -46,18 +46,27 @@ func FlattenGroup(group map[string]any) (map[string]string, error) {
 		return nil, err
 	}
 
-	// A full key that prefixes another at a dot is both a string and a group.
-	for _, key := range slices.Sorted(maps.Keys(flat)) {
-		for i := range len(key) {
-			if key[i] != '.' {
+	if key, group, ok := stringGroupConflict(flat); ok {
+		return nil, fmt.Errorf("message %q is both a string and a group (%q)", key, group)
+	}
+	return flat, nil
+}
+
+// stringGroupConflict reports a full key of keys that is also a group: a
+// prefix, at a dot, of another key. It returns the first such pair in sorted
+// order.
+func stringGroupConflict[V any](keys map[string]V) (key, group string, ok bool) {
+	for _, group := range slices.Sorted(maps.Keys(keys)) {
+		for i := range len(group) {
+			if group[i] != '.' {
 				continue
 			}
-			if _, ok := flat[key[:i]]; ok {
-				return nil, fmt.Errorf("message %q is both a string and a group (%q)", key[:i], key)
+			if _, exists := keys[group[:i]]; exists {
+				return group[:i], group, true
 			}
 		}
 	}
-	return flat, nil
+	return "", "", false
 }
 
 func flattenInto(flat map[string]string, prefix string, group map[string]any) error {
@@ -86,7 +95,8 @@ func flattenInto(flat map[string]string, prefix string, group map[string]any) er
 // UnflattenMessages nests full message keys back into groups:
 // {"event.cta": "Open"} becomes {"event": {"cta": "Open"}}. Keys are placed
 // in sorted order; a key that would turn a string into a group, or a group
-// into a string, is left out (FlattenGroup rejects such input).
+// into a string, is left out. Messages accepted by FlattenGroup and
+// ValidateMessages never have such keys.
 func UnflattenMessages(flat map[string]string) map[string]any {
 	nested := make(map[string]any, len(flat))
 	for _, key := range slices.Sorted(maps.Keys(flat)) {
@@ -117,26 +127,44 @@ func UnflattenMessages(flat map[string]string) map[string]any {
 }
 
 // ValidateMessages reports the first invalid entry of a campaign messages
-// map, which holds the strings by locale key and then by message key: a
-// locale that is not one of the project's locales (compared
-// case-insensitively) or a message key not matching the key pattern.
+// map, which holds the strings by locale key and then by message key:
+//   - a locale that is not one of the project's locales (compared
+//     case-insensitively), or that is given twice in different case;
+//   - a message key not matching the key pattern;
+//   - a key that is a string in one locale and a group in another
+//     ("event" in en, "event.cta" in nl), since templates see one nesting
+//     for every locale.
+//
+// Valid messages nest back into groups without dropping a key, for every
+// locale chain (see UnflattenMessages).
 func ValidateMessages(messages map[string]map[string]string, locales []string) error {
-	for locale, values := range messages {
-		known := false
-		for _, candidate := range locales {
-			if strings.EqualFold(candidate, locale) {
-				known = true
-				break
-			}
-		}
-		if !known {
+	seen := make(map[string]string, len(messages))
+	// owners maps every message key to the first locale, in sorted order,
+	// that has it.
+	owners := make(map[string]string)
+	for _, locale := range slices.Sorted(maps.Keys(messages)) {
+		if !slices.ContainsFunc(locales, func(candidate string) bool { return strings.EqualFold(candidate, locale) }) {
 			return fmt.Errorf("unknown locale %q: messages can only be set for the project's locales", locale)
 		}
-		for key := range values {
+
+		folded := strings.ToLower(locale)
+		if other, ok := seen[folded]; ok {
+			return fmt.Errorf("locale %q is given twice: as %q and %q", folded, other, locale)
+		}
+		seen[folded] = locale
+
+		for _, key := range slices.Sorted(maps.Keys(messages[locale])) {
 			if !messageKeyPattern.MatchString(key) {
 				return fmt.Errorf("invalid message key %q in locale %q: use lowercase letters, digits and underscores, grouped with dots", key, locale)
 			}
+			if _, ok := owners[key]; !ok {
+				owners[key] = locale
+			}
 		}
+	}
+
+	if key, group, ok := stringGroupConflict(owners); ok {
+		return fmt.Errorf("message %q in locale %q is a string, but %q in locale %q makes it a group", key, owners[key], group, owners[group])
 	}
 	return nil
 }

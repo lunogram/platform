@@ -437,6 +437,20 @@ func TestUpdateCampaign(t *testing.T) {
 			},
 			code: 400,
 		},
+		"rejects case-equivalent message locales": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"subject": "Hi"}, "EN": {"cta": "Open"}},
+			},
+			code: 400,
+		},
+		"rejects message that is a string and a group across locales": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"event": "x"}, "nl": {"event": map[string]any{"cta": "y"}}},
+			},
+			code: 400,
+		},
 		"rejects unknown message locale": {
 			id: campaignID,
 			body: oapi.UpdateCampaignJSONRequestBody{
