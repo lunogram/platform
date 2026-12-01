@@ -969,7 +969,7 @@ type Campaign struct {
 	Delivery  Delivery           `json:"delivery"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// Messages The campaign's strings, by key and then by locale key. Every template of the campaign reads them for the recipient's locale: React Email templates with the `t(key, vars)` prop, Liquid fields (subject, preheader, ...) with `{{ messages.<key> }}`. `{path}` placeholders resolve from the vars given to `t`, then from the render data (`{campaign.title}`, `{user.data.name}`). A key without the recipient's locale falls back to its base language (`nl-BE` to `nl`) and then to the project's default locale. On update the map replaces the stored one; leave it out to keep it.
+	// Messages The campaign's strings, by locale key and then by message key. Every template of the campaign reads them for the recipient's locale: React Email templates with the `t(key, vars)` prop, Liquid fields (subject, preheader, ...) with `{{ messages.<key> }}`. `{path}` placeholders resolve from the vars given to `t`, then from the render data (`{campaign.title}`, `{user.data.name}`). A key the recipient's locale doesn't have falls back to its base language (`nl-BE` to `nl`) and then to the project's default locale. A locale without strings is dropped. On update the map replaces the stored one; leave it out to keep it.
 	Messages       *CampaignMessages   `json:"messages,omitempty"`
 	Name           string              `json:"name"`
 	ProjectId      openapi_types.UUID  `json:"project_id"`
@@ -980,7 +980,7 @@ type Campaign struct {
 	Variables      *[]CampaignVariable `json:"variables,omitempty"`
 }
 
-// CampaignMessages The campaign's strings, by key and then by locale key. Every template of the campaign reads them for the recipient's locale: React Email templates with the `t(key, vars)` prop, Liquid fields (subject, preheader, ...) with `{{ messages.<key> }}`. `{path}` placeholders resolve from the vars given to `t`, then from the render data (`{campaign.title}`, `{user.data.name}`). A key without the recipient's locale falls back to its base language (`nl-BE` to `nl`) and then to the project's default locale. On update the map replaces the stored one; leave it out to keep it.
+// CampaignMessages The campaign's strings, by locale key and then by message key. Every template of the campaign reads them for the recipient's locale: React Email templates with the `t(key, vars)` prop, Liquid fields (subject, preheader, ...) with `{{ messages.<key> }}`. `{path}` placeholders resolve from the vars given to `t`, then from the render data (`{campaign.title}`, `{user.data.name}`). A key the recipient's locale doesn't have falls back to its base language (`nl-BE` to `nl`) and then to the project's default locale. A locale without strings is dropped. On update the map replaces the stored one; leave it out to keep it.
 type CampaignMessages map[string]map[string]string
 
 // CampaignUser defines model for CampaignUser.
@@ -2207,7 +2207,7 @@ type UpdateBroadcast struct {
 
 // UpdateCampaign defines model for UpdateCampaign.
 type UpdateCampaign struct {
-	// Messages The campaign's strings, by key and then by locale key. Every template of the campaign reads them for the recipient's locale: React Email templates with the `t(key, vars)` prop, Liquid fields (subject, preheader, ...) with `{{ messages.<key> }}`. `{path}` placeholders resolve from the vars given to `t`, then from the render data (`{campaign.title}`, `{user.data.name}`). A key without the recipient's locale falls back to its base language (`nl-BE` to `nl`) and then to the project's default locale. On update the map replaces the stored one; leave it out to keep it.
+	// Messages The campaign's strings, by locale key and then by message key. Every template of the campaign reads them for the recipient's locale: React Email templates with the `t(key, vars)` prop, Liquid fields (subject, preheader, ...) with `{{ messages.<key> }}`. `{path}` placeholders resolve from the vars given to `t`, then from the render data (`{campaign.title}`, `{user.data.name}`). A key the recipient's locale doesn't have falls back to its base language (`nl-BE` to `nl`) and then to the project's default locale. A locale without strings is dropped. On update the map replaces the stored one; leave it out to keep it.
 	Messages       *CampaignMessages   `json:"messages,omitempty"`
 	Name           *string             `json:"name,omitempty"`
 	SubscriptionId *openapi_types.UUID `json:"subscription_id,omitempty"`

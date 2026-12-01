@@ -106,7 +106,7 @@ func TestUpdateCampaignMessages(t *testing.T) {
 	require.Empty(t, campaign.Messages.Data)
 	require.NotNil(t, campaign.OAPI().Messages)
 
-	messages := CampaignMessages{"subject": {"en": "Welcome", "nl": "Welkom"}}
+	messages := CampaignMessages{"en": {"subject": "Welcome"}, "nl": {"subject": "Welkom"}}
 	require.NoError(t, db.UpdateCampaign(ctx, projectID, campaignID, CampaignUpdate{
 		Messages: &store.JSONB[CampaignMessages]{Data: messages},
 	}))

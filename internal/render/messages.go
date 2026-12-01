@@ -17,16 +17,37 @@ var messageKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$`)
 // identical to the pattern used by the email renderer's t().
 var placeholderPattern = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\}`)
 
-// ValidateMessages reports the first invalid entry of a campaign messages
-// map: a key not matching the message key pattern or an empty locale key.
-func ValidateMessages(messages map[string]map[string]string) error {
-	for key, values := range messages {
-		if !messageKeyPattern.MatchString(key) {
-			return fmt.Errorf("invalid message key %q: use lowercase letters, digits and underscores, grouped with dots", key)
+// NormalizeMessages returns messages without its empty locales. A nil
+// map normalizes to an empty one.
+func NormalizeMessages(messages map[string]map[string]string) map[string]map[string]string {
+	normalized := make(map[string]map[string]string, len(messages))
+	for locale, values := range messages {
+		if len(values) > 0 {
+			normalized[locale] = values
 		}
-		for locale := range values {
-			if strings.TrimSpace(locale) == "" {
-				return fmt.Errorf("message %q has an empty locale key", key)
+	}
+	return normalized
+}
+
+// ValidateMessages reports the first invalid entry of a campaign messages
+// map, which holds the strings by locale key and then by message key: a
+// locale that is not one of the project's locales (compared
+// case-insensitively) or a message key not matching the key pattern.
+func ValidateMessages(messages map[string]map[string]string, locales []string) error {
+	for locale, values := range messages {
+		known := false
+		for _, candidate := range locales {
+			if strings.EqualFold(candidate, locale) {
+				known = true
+				break
+			}
+		}
+		if !known {
+			return fmt.Errorf("unknown locale %q: messages can only be set for the project's locales", locale)
+		}
+		for key := range values {
+			if !messageKeyPattern.MatchString(key) {
+				return fmt.Errorf("invalid message key %q in locale %q: use lowercase letters, digits and underscores, grouped with dots", key, locale)
 			}
 		}
 	}
@@ -81,31 +102,21 @@ func ResolveLocale(chain []string, available []string) string {
 	return ""
 }
 
-// ResolveMessages returns, for every key, the value of the first chain
-// entry the key has a value for. Keys without any are left out. The values
-// are returned raw: their placeholders are not filled.
+// ResolveMessages flattens the locale-first messages for a locale chain:
+// every message key of any locale takes the value of the first chain
+// locale (matched case-insensitively) that has the key. Keys no chain
+// locale has are left out. The values are returned raw: their placeholders
+// are not filled.
 func ResolveMessages(messages map[string]map[string]string, chain []string) map[string]string {
-	resolved := make(map[string]string, len(messages))
-	for key, values := range messages {
-		if value, ok := lookupLocale(values, chain); ok {
-			resolved[key] = value
-		}
-	}
-	return resolved
-}
-
-func lookupLocale(values map[string]string, chain []string) (string, bool) {
-	for _, locale := range chain {
-		if value, ok := values[locale]; ok {
-			return value, true
-		}
-		for candidate, value := range values {
-			if strings.EqualFold(candidate, locale) {
-				return value, true
+	resolved := make(map[string]string)
+	for i := len(chain) - 1; i >= 0; i-- {
+		for locale, values := range messages {
+			if strings.EqualFold(locale, chain[i]) {
+				maps.Copy(resolved, values)
 			}
 		}
 	}
-	return "", false
+	return resolved
 }
 
 // FillPlaceholders replaces every "{path}" placeholder of text. A path that

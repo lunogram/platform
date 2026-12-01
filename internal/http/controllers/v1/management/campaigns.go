@@ -281,8 +281,23 @@ func (srv *CampaignsController) UpdateCampaign(w http.ResponseWriter, r *http.Re
 	}
 
 	if body.Messages != nil {
-		messages := management.CampaignMessages(*body.Messages)
-		if err := render.ValidateMessages(messages); err != nil {
+		locales, err := srv.mgmt.ListLocaleKeys(ctx, projectID)
+		if err != nil {
+			logger.Error("failed to list locales", zap.Error(err))
+			oapi.WriteProblem(w, err)
+			return
+		}
+
+		project, err := srv.mgmt.ProjectsStore.GetProject(ctx, projectID, nil)
+		if err != nil {
+			logger.Error("failed to get project", zap.Error(err))
+			oapi.WriteProblem(w, err)
+			return
+		}
+		locales = append(locales, project.Locale)
+
+		messages := management.CampaignMessages(render.NormalizeMessages(*body.Messages))
+		if err := render.ValidateMessages(messages, locales); err != nil {
 			oapi.WriteProblem(w, problem.ErrBadRequest(problem.Describe(err.Error())))
 			return
 		}

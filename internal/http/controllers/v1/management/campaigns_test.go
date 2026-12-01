@@ -326,6 +326,9 @@ func TestUpdateCampaign(t *testing.T) {
 	_, err = templates.CreateTemplate(ctx, projectID, campaignID, "email", "en", nil)
 	require.NoError(t, err)
 
+	_, err = management.NewLocalesStore(mgmt).CreateLocale(ctx, management.Locale{ProjectID: projectID, Key: "nl", Label: "Dutch"})
+	require.NoError(t, err)
+
 	actor := rbac.NewActor(rbac.ActorAdmin, uuid.New().String(),
 		rbac.WithOrganizationID(uuid.New()),
 		rbac.WithProjectID(projectID),
@@ -375,7 +378,7 @@ func TestUpdateCampaign(t *testing.T) {
 		"saves messages": {
 			id: campaignID,
 			body: oapi.UpdateCampaignJSONRequestBody{
-				Messages: &oapi.CampaignMessages{"footer.line": {"en": "Bye", "nl": "Doei"}},
+				Messages: &oapi.CampaignMessages{"en": {"footer.line": "Bye"}, "nl": {"footer.line": "Doei"}},
 			},
 			code: 200,
 			assert: func(t *testing.T) {
@@ -383,20 +386,34 @@ func TestUpdateCampaign(t *testing.T) {
 
 				updated, err := campaignsStore.GetCampaign(ctx, projectID, campaignID)
 				require.NoError(t, err)
-				require.Equal(t, management.CampaignMessages{"footer.line": {"en": "Bye", "nl": "Doei"}}, updated.Messages.Data)
+				require.Equal(t, management.CampaignMessages{"en": {"footer.line": "Bye"}, "nl": {"footer.line": "Doei"}}, updated.Messages.Data)
+			},
+		},
+		"drops empty message locales": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessages{"en": {"subject": "Hi"}, "nl": {}},
+			},
+			code: 200,
+			assert: func(t *testing.T) {
+				t.Helper()
+
+				updated, err := campaignsStore.GetCampaign(ctx, projectID, campaignID)
+				require.NoError(t, err)
+				require.Equal(t, management.CampaignMessages{"en": {"subject": "Hi"}}, updated.Messages.Data)
 			},
 		},
 		"rejects invalid message key": {
 			id: campaignID,
 			body: oapi.UpdateCampaignJSONRequestBody{
-				Messages: &oapi.CampaignMessages{"Footer-Line": {"en": "Bye"}},
+				Messages: &oapi.CampaignMessages{"en": {"Footer-Line": "Bye"}},
 			},
 			code: 400,
 		},
-		"rejects empty message locale": {
+		"rejects unknown message locale": {
 			id: campaignID,
 			body: oapi.UpdateCampaignJSONRequestBody{
-				Messages: &oapi.CampaignMessages{"subject": {"": "Hi"}},
+				Messages: &oapi.CampaignMessages{"fr": {"subject": "Hi"}},
 			},
 			code: 400,
 		},

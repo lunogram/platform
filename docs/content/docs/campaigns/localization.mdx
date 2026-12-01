@@ -3,32 +3,30 @@ title: Localization
 description: One template per campaign, with its strings translated per locale
 ---
 
-A campaign keeps its words apart from its design: one template, and **messages**, the campaign's strings by key and locale. Lunogram picks each recipient's strings when it sends, so a layout fix is made once and every language gets it.
+A campaign keeps its words apart from its design: one template, and **messages**, the campaign's strings per locale. Lunogram picks each recipient's strings when it sends, so a layout fix is made once and every language gets it.
 
 ## Messages
 
-Messages are a JSON object: each key holds the string in each of your project's locales.
+Messages are a JSON object with one set of strings per locale: each of your project's locales maps keys to its strings.
 
 ```json
 {
-  "subject": {
-    "en": "Welcome, {user.data.first_name}",
-    "nl": "Welkom, {user.data.first_name}"
+  "en": {
+    "subject": "Welcome, {user.data.first_name}",
+    "cta": "Open your account",
+    "manage": "Your sign-ups, to change or cancel: {url}"
   },
-  "cta": {
-    "en": "Open your account",
-    "nl": "Open je account"
-  },
-  "manage": {
-    "en": "Your sign-ups, to change or cancel: {url}",
-    "nl": "Je aanmeldingen, om te wijzigen of af te melden: {url}"
+  "nl": {
+    "subject": "Welkom, {user.data.first_name}",
+    "cta": "Open je account",
+    "manage": "Je aanmeldingen, om te wijzigen of af te melden: {url}"
   }
 }
 ```
 
 - **Keys** are lowercase words with `_`, grouped with dots if you like: `subject`, `footer.line`.
-- **Locales** are your project's locale keys (Settings → Locales).
-- **Placeholders** are `{name}`. A placeholder is filled from the values you pass where the string is used, else from the send's data: `{campaign.order_number}`, `{user.data.first_name}`, `{user.email}`. Write whole sentences with placeholders rather than gluing pieces together: word order differs between languages.
+- **Locales** are your project's locale keys (Settings → Locales). A locale doesn't need every key: a key it lacks falls back along the chain below. A locale without strings is left out.
+- **Placeholders** are `{name}`. Use the same placeholders for a key in every locale. A placeholder is filled from the values you pass where the string is used, else from the send's data: `{campaign.order_number}`, `{user.data.first_name}`, `{user.email}`. Write whole sentences with placeholders rather than gluing pieces together: word order differs between languages.
 
 In the code editor, edit them in the **`messages.json`** tab of the data panel, next to `props.json`. The panel's locale picker sets the language the preview shows; the tab warns about strings missing a locale, keys the template uses but doesn't define, and keys nothing uses.
 
@@ -61,7 +59,7 @@ Fields that use Liquid, such as the subject and preheader, read the same strings
 
 ## Which language a recipient gets
 
-For a recipient with locale `nl-BE`, each string comes from the first locale it has in this order: `nl-BE`, then `nl`, then your project's default locale. Templates are chosen the same way.
+For a recipient with locale `nl-BE`, each key is looked up in `nl-BE`, then `nl`, then your project's default locale (and its base language); the first locale that has the key supplies the string. So `nl-BE` can hold only the strings that differ from `nl`. A key no locale in that order has is missing. Templates are chosen the same way.
 
 ## A template per locale
 

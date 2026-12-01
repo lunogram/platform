@@ -7645,25 +7645,26 @@ components:
     CampaignMessages:
       type: object
       description: >
-        The campaign's strings, by key and then by locale key. Every template of
-        the campaign reads them for the recipient's locale: React Email templates
-        with the `t(key, vars)` prop, Liquid fields (subject, preheader, ...) with
-        `{{ messages.<key> }}`. `{path}` placeholders resolve from the vars given
-        to `t`, then from the render data (`{campaign.title}`, `{user.data.name}`).
-        A key without the recipient's locale falls back to its base language
-        (`nl-BE` to `nl`) and then to the project's default locale. On update the
-        map replaces the stored one; leave it out to keep it.
+        The campaign's strings, by locale key and then by message key. Every
+        template of the campaign reads them for the recipient's locale: React Email
+        templates with the `t(key, vars)` prop, Liquid fields (subject, preheader,
+        ...) with `{{ messages.<key> }}`. `{path}` placeholders resolve from the vars
+        given to `t`, then from the render data (`{campaign.title}`,
+        `{user.data.name}`). A key the recipient's locale doesn't have falls back
+        to its base language (`nl-BE` to `nl`) and then to the project's default
+        locale. A locale without strings is dropped. On update the map replaces
+        the stored one; leave it out to keep it.
       additionalProperties:
         type: object
         additionalProperties:
           type: string
       example:
-        subject:
-          en: "Welcome, {user.data.first_name}"
-          nl: "Welkom, {user.data.first_name}"
-        cta:
-          en: "Open your account"
-          nl: "Open je account"
+        en:
+          subject: "Welcome, {user.data.first_name}"
+          cta: "Open your account"
+        nl:
+          subject: "Welkom, {user.data.first_name}"
+          cta: "Open je account"
 
     CampaignVariable:
       type: object

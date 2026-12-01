@@ -1,3 +1,3 @@
--- Campaign messages: the campaign's localized strings, by key and then by
--- locale key, e.g. {"subject": {"en": "Welcome", "nl": "Welkom"}}.
+-- Campaign messages: the campaign's localized strings, by locale key and then
+-- by message key, e.g. {"en": {"subject": "Welcome"}, "nl": {"subject": "Welkom"}}.
 ALTER TABLE campaigns ADD COLUMN messages JSONB NOT NULL DEFAULT '{}';

@@ -26,8 +26,8 @@ type CampaignVariable struct {
 
 type CampaignVariables []CampaignVariable
 
-// CampaignMessages holds a campaign's localized strings by key and then by
-// locale key: {"subject": {"en": "Welcome", "nl": "Welkom"}}.
+// CampaignMessages holds a campaign's localized strings by locale key and
+// then by message key: {"en": {"subject": "Welcome"}, "nl": {"subject": "Welkom"}}.
 type CampaignMessages map[string]map[string]string
 
 type Campaign struct {

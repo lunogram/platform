@@ -60,27 +60,36 @@ func TestResolveMessages(t *testing.T) {
 	t.Parallel()
 
 	messages := map[string]map[string]string{
-		"subject":     {"en": "Welcome", "nl": "Welkom", "nl-BE": "Welkom in België"},
-		"footer.line": {"en": "Bye", "NL": "Doei"},
-		"only_de":     {"de": "Hallo"},
-		"empty":       {},
+		"en":    {"subject": "Welcome", "footer.line": "Bye", "cta": "Open"},
+		"NL":    {"subject": "Welkom", "footer.line": "Doei"},
+		"nl-BE": {"subject": "Welkom in België"},
+		"de":    {"only_de": "Hallo"},
+		"fr":    {},
 	}
 
 	tests := map[string]struct {
 		chain    []string
 		expected map[string]string
 	}{
-		"regional": {
+		"fallback per key": {
 			chain:    []string{"nl-BE", "nl", "en"},
-			expected: map[string]string{"subject": "Welkom in België", "footer.line": "Doei"},
+			expected: map[string]string{"subject": "Welkom in België", "footer.line": "Doei", "cta": "Open"},
 		},
-		"base": {
+		"base language": {
 			chain:    []string{"nl-NL", "nl", "en"},
-			expected: map[string]string{"subject": "Welkom", "footer.line": "Doei"},
+			expected: map[string]string{"subject": "Welkom", "footer.line": "Doei", "cta": "Open"},
 		},
 		"default": {
 			chain:    []string{"fr", "en"},
-			expected: map[string]string{"subject": "Welcome", "footer.line": "Bye"},
+			expected: map[string]string{"subject": "Welcome", "footer.line": "Bye", "cta": "Open"},
+		},
+		"case-insensitive locale": {
+			chain:    []string{"NL-be", "Nl", "EN"},
+			expected: map[string]string{"subject": "Welkom in België", "footer.line": "Doei", "cta": "Open"},
+		},
+		"missing everywhere": {
+			chain:    []string{"es"},
+			expected: map[string]string{},
 		},
 		"empty chain": {
 			chain:    nil,
@@ -96,6 +105,16 @@ func TestResolveMessages(t *testing.T) {
 	}
 
 	require.Empty(t, ResolveMessages(nil, []string{"en"}))
+}
+
+func TestNormalizeMessages(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, map[string]map[string]string{}, NormalizeMessages(nil))
+	require.Equal(t,
+		map[string]map[string]string{"en": {"subject": "Hi"}},
+		NormalizeMessages(map[string]map[string]string{"en": {"subject": "Hi"}, "nl": {}, "de": nil}),
+	)
 }
 
 func TestFillPlaceholders(t *testing.T) {
@@ -147,27 +166,29 @@ func TestFillPlaceholders(t *testing.T) {
 func TestValidateMessages(t *testing.T) {
 	t.Parallel()
 
-	valid := []map[string]map[string]string{
+	locales := []string{"en", "nl-BE"}
+
+	for _, messages := range []map[string]map[string]string{
 		nil,
 		{},
-		{"subject": {"en": "Hi"}, "footer.line_2": {"nl": "Doei"}, "a1.b.c3": {}},
-	}
-	for _, messages := range valid {
-		require.NoError(t, ValidateMessages(messages))
+		{"en": {"subject": "Hi", "footer.line_2": "Bye", "a1.b.c3": "x"}, "NL-be": {"subject": "Hoi"}},
+	} {
+		require.NoError(t, ValidateMessages(messages, locales))
 	}
 
 	invalid := []map[string]map[string]string{
-		{"Subject": {"en": "Hi"}},
-		{"1subject": {"en": "Hi"}},
-		{"footer.": {"en": "Hi"}},
-		{"footer..line": {"en": "Hi"}},
-		{"foot-er": {"en": "Hi"}},
-		{"": {"en": "Hi"}},
-		{"subject": {"": "Hi"}},
-		{"subject": {" ": "Hi"}},
+		{"en": {"Subject": "Hi"}},
+		{"en": {"1subject": "Hi"}},
+		{"en": {"footer.": "Hi"}},
+		{"en": {"footer..line": "Hi"}},
+		{"en": {"foot-er": "Hi"}},
+		{"en": {"": "Hi"}},
+		{"fr": {"subject": "Hi"}},
+		{"": {"subject": "Hi"}},
+		{"nl": {"subject": "Hi"}},
 	}
 	for _, messages := range invalid {
-		require.Error(t, ValidateMessages(messages), "%v", messages)
+		require.Error(t, ValidateMessages(messages, locales), "%v", messages)
 	}
 }
 
