@@ -671,8 +671,8 @@ func (srv *TemplatesController) SendTest(w http.ResponseWriter, r *http.Request,
 // localizeTestProps gives a test send the locale and messages a real send
 // gets, returning the props for the React Email renderer and the Liquid
 // data. The wanted locale is props.locale, else props.user.locale, else the
-// template's locale. Props that already carry messages keep them; otherwise
-// they are resolved from the campaign.
+// template's locale. Props that already carry messages (nested or with
+// dotted keys) keep them; otherwise they are resolved from the campaign.
 func (srv *TemplatesController) localizeTestProps(ctx context.Context, projectID uuid.UUID, campaign *management.Campaign, template *management.Template, props map[string]any) (map[string]any, map[string]any, error) {
 	wanted, _ := props["locale"].(string)
 	if wanted == "" {
@@ -698,11 +698,9 @@ func (srv *TemplatesController) localizeTestProps(ctx context.Context, projectID
 
 	var messages map[string]string
 	if given, ok := props["messages"].(map[string]any); ok {
-		messages = make(map[string]string, len(given))
-		for key, value := range given {
-			if s, ok := value.(string); ok {
-				messages[key] = s
-			}
+		messages, err = render.FlattenGroup(given)
+		if err != nil {
+			return nil, nil, problem.ErrBadRequest(problem.Describe("props.messages: " + err.Error()))
 		}
 	} else {
 		messages = render.ResolveMessages(campaign.Messages.Data, chain)

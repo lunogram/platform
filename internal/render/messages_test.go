@@ -107,14 +107,87 @@ func TestResolveMessages(t *testing.T) {
 	require.Empty(t, ResolveMessages(nil, []string{"en"}))
 }
 
-func TestNormalizeMessages(t *testing.T) {
+func TestFlattenMessages(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, map[string]map[string]string{}, NormalizeMessages(nil))
-	require.Equal(t,
-		map[string]map[string]string{"en": {"subject": "Hi"}},
-		NormalizeMessages(map[string]map[string]string{"en": {"subject": "Hi"}, "nl": {}, "de": nil}),
-	)
+	flat, err := FlattenMessages(map[string]map[string]any{
+		"en": {
+			"subject": "Welcome",
+			"event": map[string]any{
+				"subject": "Welcome to {campaign.title}",
+				"cta":     map[string]any{"label": "Open"},
+				"empty":   map[string]any{},
+			},
+			"footer.line": "Bye",
+			"footer":      map[string]any{"note.small": "Small"},
+		},
+		"nl": {"subject": "Welkom"},
+		"de": {},
+		"fr": {"empty": map[string]any{}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, map[string]map[string]string{
+		"en": {
+			"subject":           "Welcome",
+			"event.subject":     "Welcome to {campaign.title}",
+			"event.cta.label":   "Open",
+			"footer.line":       "Bye",
+			"footer.note.small": "Small",
+		},
+		"nl": {"subject": "Welkom"},
+	}, flat)
+
+	flat, err = FlattenMessages(nil)
+	require.NoError(t, err)
+	require.Empty(t, flat)
+
+	invalid := map[string]struct {
+		messages map[string]map[string]any
+		contains string
+	}{
+		"number":                  {map[string]map[string]any{"en": {"event": map[string]any{"count": 3.0}}}, `locale "en": message "event.count" must be a string or a group`},
+		"null":                    {map[string]map[string]any{"nl": {"subject": nil}}, `locale "nl": message "subject" must be a string or a group`},
+		"array":                   {map[string]map[string]any{"en": {"list": []any{"a"}}}, `message "list"`},
+		"defined twice":           {map[string]map[string]any{"en": {"event.cta": "A", "event": map[string]any{"cta": "B"}}}, `locale "en": message "event.cta" is defined twice`},
+		"string and group":        {map[string]map[string]any{"en": {"event": "x", "event.cta": "Open"}}, `locale "en": message "event" is both a string and a group`},
+		"nested string and group": {map[string]map[string]any{"en": {"a": map[string]any{"b": "x", "b.c": "y"}}}, `message "a.b" is both a string and a group`},
+	}
+	for name, test := range invalid {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := FlattenMessages(test.messages)
+			require.ErrorContains(t, err, test.contains)
+		})
+	}
+}
+
+func TestUnflattenMessages(t *testing.T) {
+	t.Parallel()
+
+	flat := map[string]string{
+		"subject":         "Welcome",
+		"event.subject":   "Welcome to {campaign.title}",
+		"event.cta.label": "Open",
+	}
+	nested := UnflattenMessages(flat)
+	require.Equal(t, map[string]any{
+		"subject": "Welcome",
+		"event": map[string]any{
+			"subject": "Welcome to {campaign.title}",
+			"cta":     map[string]any{"label": "Open"},
+		},
+	}, nested)
+
+	// Flattening the nested form gives the flat map back.
+	roundtrip, err := FlattenGroup(nested)
+	require.NoError(t, err)
+	require.Equal(t, flat, roundtrip)
+
+	require.Equal(t, map[string]any{}, UnflattenMessages(nil))
+
+	// Conflicting keys keep the first in sorted order.
+	require.Equal(t, map[string]any{"event": "x"}, UnflattenMessages(map[string]string{"event": "x", "event.cta": "Open"}))
+	require.Equal(t, map[string]any{"a": map[string]any{"b": "y"}}, UnflattenMessages(map[string]string{"a.b": "y", "a.b.c": "z"}))
 }
 
 func TestFillPlaceholders(t *testing.T) {
@@ -210,14 +283,20 @@ func TestLocalize(t *testing.T) {
 	require.NotContains(t, data, "locale")
 
 	require.Equal(t, "en", props["locale"])
-	require.Equal(t, map[string]any{"subject": "Welcome, {user.data.first_name}", "footer.line": "Sent in {locale}"}, props["messages"])
+	require.Equal(t, map[string]any{
+		"subject": "Welcome, {user.data.first_name}",
+		"footer":  map[string]any{"line": "Sent in {locale}"},
+	}, props["messages"])
 
 	require.Equal(t, "en", liquid["locale"])
-	require.Equal(t, map[string]any{"subject": "Welcome, Jane", "footer.line": "Sent in en"}, liquid["messages"])
+	require.Equal(t, map[string]any{
+		"subject": "Welcome, Jane",
+		"footer":  map[string]any{"line": "Sent in en"},
+	}, liquid["messages"])
 
-	rendered, err := RenderString(`{{ messages.subject }} / {{ messages["footer.line"] }} / [{{ messages.missing }}]`, liquid)
+	rendered, err := RenderString(`{{ messages.subject }} / {{ messages.footer.line }} / [{{ messages.missing }}] / [{{ messages.footer.missing }}]`, liquid)
 	require.NoError(t, err)
-	require.Equal(t, "Welcome, Jane / Sent in en / []", rendered)
+	require.Equal(t, "Welcome, Jane / Sent in en / [] / []", rendered)
 
 	// Without messages both still carry an (empty) map and the locale.
 	props, liquid = Localize(nil, "", nil)

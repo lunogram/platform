@@ -296,7 +296,13 @@ func (srv *CampaignsController) UpdateCampaign(w http.ResponseWriter, r *http.Re
 		}
 		locales = append(locales, project.Locale)
 
-		messages := management.CampaignMessages(render.NormalizeMessages(*body.Messages))
+		flat, err := render.FlattenMessages(*body.Messages)
+		if err != nil {
+			oapi.WriteProblem(w, problem.ErrBadRequest(problem.Describe(err.Error())))
+			return
+		}
+
+		messages := management.CampaignMessages(flat)
 		if err := render.ValidateMessages(messages, locales); err != nil {
 			oapi.WriteProblem(w, problem.ErrBadRequest(problem.Describe(err.Error())))
 			return

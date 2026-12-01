@@ -112,7 +112,7 @@ export async function renderTemplate(
   }
 
   // Render with props. Templates translate with t(key, vars), built from the
-  // resolved messages the backend sends alongside the other props.
+  // resolved messages, nested in groups, the backend sends with the props.
   const messages = isRecord(props.messages) ? props.messages : {};
   const element = React.createElement(Component, {
     ...props,
@@ -154,17 +154,19 @@ function lookupPath(context: Record<string, unknown>, path: string): unknown {
 }
 
 /**
- * Builds t(key, vars) for a template. A missing key returns the key itself.
- * Each `{path}` placeholder takes vars[path] when path is an own key of vars,
- * else the dot-separated path looked up in props; null and missing values
- * become "".
+ * Builds t(key, vars) for a template. messages holds the resolved strings
+ * nested in groups and key is a dot-separated path into them
+ * (`t("event.subject")`); a missing path, or one that ends at a group,
+ * returns the key itself. Each `{path}` placeholder takes vars[path] when
+ * path is an own key of vars, else the dot-separated path looked up in
+ * props; null and missing values become "".
  */
 export function createTranslator(
   messages: Record<string, unknown>,
   props: Record<string, unknown>,
 ): Translate {
   return (key, vars) => {
-    const message = Object.hasOwn(messages, key) ? messages[key] : undefined;
+    const message = lookupPath(messages, key);
     if (typeof message !== "string") {
       return key;
     }

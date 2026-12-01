@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,16 +18,102 @@ var messageKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$`)
 // identical to the pattern used by the email renderer's t().
 var placeholderPattern = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\}`)
 
-// NormalizeMessages returns messages without its empty locales. A nil
-// map normalizes to an empty one.
-func NormalizeMessages(messages map[string]map[string]string) map[string]map[string]string {
-	normalized := make(map[string]map[string]string, len(messages))
-	for locale, values := range messages {
+// FlattenMessages turns messages as authored, by locale key and then by
+// key with string or group values, into the stored form: by locale key and
+// then by full message key, groups joined with dots ({"event": {"cta": "Open"}}
+// becomes {"event.cta": "Open"}). A key may itself contain dots. Empty groups
+// and locales without strings are dropped. Errors name the locale and key
+// of a value that is neither a string nor a group, a full key defined twice,
+// or a key that is both a string and a group.
+func FlattenMessages(messages map[string]map[string]any) (map[string]map[string]string, error) {
+	flat := make(map[string]map[string]string, len(messages))
+	for _, locale := range slices.Sorted(maps.Keys(messages)) {
+		values, err := FlattenGroup(messages[locale])
+		if err != nil {
+			return nil, fmt.Errorf("locale %q: %w", locale, err)
+		}
 		if len(values) > 0 {
-			normalized[locale] = values
+			flat[locale] = values
 		}
 	}
-	return normalized
+	return flat, nil
+}
+
+// FlattenGroup flattens one locale's strings, see FlattenMessages.
+func FlattenGroup(group map[string]any) (map[string]string, error) {
+	flat := make(map[string]string)
+	if err := flattenInto(flat, "", group); err != nil {
+		return nil, err
+	}
+
+	// A full key that prefixes another at a dot is both a string and a group.
+	for _, key := range slices.Sorted(maps.Keys(flat)) {
+		for i := range len(key) {
+			if key[i] != '.' {
+				continue
+			}
+			if _, ok := flat[key[:i]]; ok {
+				return nil, fmt.Errorf("message %q is both a string and a group (%q)", key[:i], key)
+			}
+		}
+	}
+	return flat, nil
+}
+
+func flattenInto(flat map[string]string, prefix string, group map[string]any) error {
+	for _, key := range slices.Sorted(maps.Keys(group)) {
+		full := key
+		if prefix != "" {
+			full = prefix + "." + key
+		}
+		switch value := group[key].(type) {
+		case string:
+			if _, ok := flat[full]; ok {
+				return fmt.Errorf("message %q is defined twice", full)
+			}
+			flat[full] = value
+		case map[string]any:
+			if err := flattenInto(flat, full, value); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("message %q must be a string or a group of messages", full)
+		}
+	}
+	return nil
+}
+
+// UnflattenMessages nests full message keys back into groups:
+// {"event.cta": "Open"} becomes {"event": {"cta": "Open"}}. Keys are placed
+// in sorted order; a key that would turn a string into a group, or a group
+// into a string, is left out (FlattenGroup rejects such input).
+func UnflattenMessages(flat map[string]string) map[string]any {
+	nested := make(map[string]any, len(flat))
+	for _, key := range slices.Sorted(maps.Keys(flat)) {
+		segments := strings.Split(key, ".")
+		group := nested
+		for _, segment := range segments[:len(segments)-1] {
+			next, ok := group[segment]
+			if !ok {
+				next = make(map[string]any)
+				group[segment] = next
+			}
+			child, isGroup := next.(map[string]any)
+			if !isGroup {
+				group = nil
+				break
+			}
+			group = child
+		}
+		if group == nil {
+			continue
+		}
+		leaf := segments[len(segments)-1]
+		if _, ok := group[leaf]; !ok {
+			group[leaf] = flat[key]
+		}
+	}
+	return nested
 }
 
 // ValidateMessages reports the first invalid entry of a campaign messages
@@ -176,32 +263,28 @@ func placeholderString(value any) string {
 }
 
 // Localize returns the two render contexts for a localized render, each a
-// shallow copy of data with "locale" set:
-//   - props, for the React Email renderer, carries the raw resolved
-//     messages; the renderer builds t() from them.
+// shallow copy of data with "locale" set and the resolved messages nested
+// back into groups (see UnflattenMessages):
+//   - props, for the React Email renderer, carries the raw messages; the
+//     renderer builds t() from them, so t("event.subject") walks the groups.
 //   - liquid, for Liquid fields, carries the messages with their
-//     placeholders filled from props, so "{{ messages.subject }}" works.
+//     placeholders filled from props, so "{{ messages.event.subject }}" works.
 func Localize(data map[string]any, locale string, messages map[string]string) (props, liquid map[string]any) {
-	raw := make(map[string]any, len(messages))
-	for key, value := range messages {
-		raw[key] = value
-	}
-
 	props = maps.Clone(data)
 	if props == nil {
 		props = make(map[string]any, 2)
 	}
 	props["locale"] = locale
-	props["messages"] = raw
+	props["messages"] = UnflattenMessages(messages)
 
 	// Placeholders resolve from the same context t() sees in the renderer.
-	filled := make(map[string]any, len(messages))
+	filled := make(map[string]string, len(messages))
 	for key, value := range messages {
 		filled[key] = FillPlaceholders(value, nil, props)
 	}
 
 	liquid = maps.Clone(props)
-	liquid["messages"] = filled
+	liquid["messages"] = UnflattenMessages(filled)
 
 	return props, liquid
 }

@@ -15,6 +15,7 @@ const messages = {
   manage: "Manage {url} or {other}.",
   literal: "{ user } {1abc} {}",
   plain: "Hello",
+  event: { subject: "Welcome to {campaign.title}", cta: { label: "Open" } },
 };
 
 Deno.test("t fills placeholders from props", () => {
@@ -23,6 +24,16 @@ Deno.test("t fills placeholders from props", () => {
   strictEqual(t("stats"), "42 / true / [] / [] / []");
   strictEqual(t("literal"), "{ user } {1abc} {}");
   strictEqual(t("plain"), "Hello");
+});
+
+Deno.test("t walks nested groups", () => {
+  const t = createTranslator(messages, props);
+  strictEqual(t("event.subject"), "Welcome to Spring");
+  strictEqual(t("event.cta.label"), "Open");
+  strictEqual(t("event"), "event");
+  strictEqual(t("event.cta"), "event.cta");
+  strictEqual(t("event.missing"), "event.missing");
+  strictEqual(t("plain.length"), "plain.length");
 });
 
 Deno.test("t prefers vars over props", () => {
@@ -61,6 +72,7 @@ export default function Email({ t, locale, messages }) {
   return (
     <Html lang={locale}>
       <Text>{t("subject")}</Text>
+      <Text>{t("event.subject")}</Text>
       <Text>{t("manage", { url: <Link href="https://example.com/p">preferences</Link>, other: Object.keys(messages).length })}</Text>
       <Text>{t("absent")}</Text>
     </Html>
@@ -71,8 +83,9 @@ export default function Email({ t, locale, messages }) {
   const { html } = await renderTemplate(compile(source), { ...props, messages });
   ok(html.includes('lang="en"'), html);
   ok(html.includes("Welcome, Jane"), html);
+  ok(html.includes("Welcome to Spring"), html);
   ok(html.includes('Manage <a href="https://example.com/p"'), html);
-  ok(html.includes("preferences</a> or 5."), html);
+  ok(html.includes("preferences</a> or 6."), html);
   ok(html.includes("absent"), html);
 
   // Props without messages still get a working t.

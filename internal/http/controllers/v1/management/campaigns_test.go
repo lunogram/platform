@@ -378,7 +378,10 @@ func TestUpdateCampaign(t *testing.T) {
 		"saves messages": {
 			id: campaignID,
 			body: oapi.UpdateCampaignJSONRequestBody{
-				Messages: &oapi.CampaignMessages{"en": {"footer.line": "Bye"}, "nl": {"footer.line": "Doei"}},
+				Messages: &oapi.CampaignMessagesInput{
+					"en": {"footer": map[string]any{"line": "Bye", "note.small": "Small"}, "subject": "Hi"},
+					"nl": {"footer.line": "Doei"},
+				},
 			},
 			code: 200,
 			assert: func(t *testing.T) {
@@ -386,13 +389,16 @@ func TestUpdateCampaign(t *testing.T) {
 
 				updated, err := campaignsStore.GetCampaign(ctx, projectID, campaignID)
 				require.NoError(t, err)
-				require.Equal(t, management.CampaignMessages{"en": {"footer.line": "Bye"}, "nl": {"footer.line": "Doei"}}, updated.Messages.Data)
+				require.Equal(t, management.CampaignMessages{
+					"en": {"footer.line": "Bye", "footer.note.small": "Small", "subject": "Hi"},
+					"nl": {"footer.line": "Doei"},
+				}, updated.Messages.Data)
 			},
 		},
-		"drops empty message locales": {
+		"drops empty message locales and groups": {
 			id: campaignID,
 			body: oapi.UpdateCampaignJSONRequestBody{
-				Messages: &oapi.CampaignMessages{"en": {"subject": "Hi"}, "nl": {}},
+				Messages: &oapi.CampaignMessagesInput{"en": {"subject": "Hi", "event": map[string]any{}}, "nl": {}},
 			},
 			code: 200,
 			assert: func(t *testing.T) {
@@ -406,14 +412,35 @@ func TestUpdateCampaign(t *testing.T) {
 		"rejects invalid message key": {
 			id: campaignID,
 			body: oapi.UpdateCampaignJSONRequestBody{
-				Messages: &oapi.CampaignMessages{"en": {"Footer-Line": "Bye"}},
+				Messages: &oapi.CampaignMessagesInput{"en": {"footer": map[string]any{"Line": "Bye"}}},
+			},
+			code: 400,
+		},
+		"rejects non-string message": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"count": 3}},
+			},
+			code: 400,
+		},
+		"rejects message defined twice": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"event.cta": "A", "event": map[string]any{"cta": "B"}}},
+			},
+			code: 400,
+		},
+		"rejects message that is a string and a group": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"event": "x", "event.cta": "Open"}},
 			},
 			code: 400,
 		},
 		"rejects unknown message locale": {
 			id: campaignID,
 			body: oapi.UpdateCampaignJSONRequestBody{
-				Messages: &oapi.CampaignMessages{"fr": {"subject": "Hi"}},
+				Messages: &oapi.CampaignMessagesInput{"fr": {"subject": "Hi"}},
 			},
 			code: 400,
 		},

@@ -969,7 +969,7 @@ type Campaign struct {
 	Delivery  Delivery           `json:"delivery"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// Messages The campaign's strings, by locale key and then by message key. Every template of the campaign reads them for the recipient's locale: React Email templates with the `t(key, vars)` prop, Liquid fields (subject, preheader, ...) with `{{ messages.<key> }}`. `{path}` placeholders resolve from the vars given to `t`, then from the render data (`{campaign.title}`, `{user.data.name}`). A key the recipient's locale doesn't have falls back to its base language (`nl-BE` to `nl`) and then to the project's default locale. A locale without strings is dropped. On update the map replaces the stored one; leave it out to keep it.
+	// Messages The campaign's strings as stored: by locale key and then by full message key, with groups joined by dots (`event.subject`). Every template of the campaign reads them for the recipient's locale, nested back into groups: React Email templates with the `t(key, vars)` prop (`t("event.subject")`), Liquid fields (subject, preheader, ...) with `{{ messages.<key> }}` (`{{ messages.event.subject }}`). `{path}` placeholders resolve from the vars given to `t`, then from the render data (`{campaign.title}`, `{user.data.name}`). A key the recipient's locale doesn't have falls back to its base language (`nl-BE` to `nl`) and then to the project's default locale.
 	Messages       *CampaignMessages   `json:"messages,omitempty"`
 	Name           string              `json:"name"`
 	ProjectId      openapi_types.UUID  `json:"project_id"`
@@ -980,8 +980,11 @@ type Campaign struct {
 	Variables      *[]CampaignVariable `json:"variables,omitempty"`
 }
 
-// CampaignMessages The campaign's strings, by locale key and then by message key. Every template of the campaign reads them for the recipient's locale: React Email templates with the `t(key, vars)` prop, Liquid fields (subject, preheader, ...) with `{{ messages.<key> }}`. `{path}` placeholders resolve from the vars given to `t`, then from the render data (`{campaign.title}`, `{user.data.name}`). A key the recipient's locale doesn't have falls back to its base language (`nl-BE` to `nl`) and then to the project's default locale. A locale without strings is dropped. On update the map replaces the stored one; leave it out to keep it.
+// CampaignMessages The campaign's strings as stored: by locale key and then by full message key, with groups joined by dots (`event.subject`). Every template of the campaign reads them for the recipient's locale, nested back into groups: React Email templates with the `t(key, vars)` prop (`t("event.subject")`), Liquid fields (subject, preheader, ...) with `{{ messages.<key> }}` (`{{ messages.event.subject }}`). `{path}` placeholders resolve from the vars given to `t`, then from the render data (`{campaign.title}`, `{user.data.name}`). A key the recipient's locale doesn't have falls back to its base language (`nl-BE` to `nl`) and then to the project's default locale.
 type CampaignMessages map[string]map[string]string
+
+// CampaignMessagesInput The campaign's strings to store, by locale key. Each locale is an object whose values are a string or a group: a nested object of the same form. Keys are joined with dots into the stored full keys (`event` > `subject` becomes `event.subject`); a key may itself contain dots. Every full key must match `^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$` and be defined once, and a key cannot be both a string and a group. Empty groups and locales without strings are dropped. The map replaces the stored one; leave it out to keep it.
+type CampaignMessagesInput map[string]map[string]interface{}
 
 // CampaignUser defines model for CampaignUser.
 type CampaignUser struct {
@@ -2207,12 +2210,12 @@ type UpdateBroadcast struct {
 
 // UpdateCampaign defines model for UpdateCampaign.
 type UpdateCampaign struct {
-	// Messages The campaign's strings, by locale key and then by message key. Every template of the campaign reads them for the recipient's locale: React Email templates with the `t(key, vars)` prop, Liquid fields (subject, preheader, ...) with `{{ messages.<key> }}`. `{path}` placeholders resolve from the vars given to `t`, then from the render data (`{campaign.title}`, `{user.data.name}`). A key the recipient's locale doesn't have falls back to its base language (`nl-BE` to `nl`) and then to the project's default locale. A locale without strings is dropped. On update the map replaces the stored one; leave it out to keep it.
-	Messages       *CampaignMessages   `json:"messages,omitempty"`
-	Name           *string             `json:"name,omitempty"`
-	SubscriptionId *openapi_types.UUID `json:"subscription_id,omitempty"`
-	Transactional  *bool               `json:"transactional,omitempty"`
-	Variables      *[]CampaignVariable `json:"variables,omitempty"`
+	// Messages The campaign's strings to store, by locale key. Each locale is an object whose values are a string or a group: a nested object of the same form. Keys are joined with dots into the stored full keys (`event` > `subject` becomes `event.subject`); a key may itself contain dots. Every full key must match `^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$` and be defined once, and a key cannot be both a string and a group. Empty groups and locales without strings are dropped. The map replaces the stored one; leave it out to keep it.
+	Messages       *CampaignMessagesInput `json:"messages,omitempty"`
+	Name           *string                `json:"name,omitempty"`
+	SubscriptionId *openapi_types.UUID    `json:"subscription_id,omitempty"`
+	Transactional  *bool                  `json:"transactional,omitempty"`
+	Variables      *[]CampaignVariable    `json:"variables,omitempty"`
 }
 
 // UpdateJourney defines model for UpdateJourney.
