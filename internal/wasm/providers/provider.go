@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"slices"
+	"time"
 
 	"go.uber.org/zap"
 
@@ -18,6 +19,10 @@ import (
 // Provider wraps a unified integration with provider-specific helpers.
 type Provider struct {
 	*integrations.Integration
+
+	// rateLimit is the deployment's default rate limit for this module, in
+	// place of the one the module ships with; nil keeps the module's own.
+	rateLimit *providertypes.RateLimit
 }
 
 // ProviderError is returned when a provider call fails.
@@ -43,6 +48,14 @@ func (p *Provider) Manifest() providertypes.ProviderManifest {
 			RateLimit:         fromUnifiedRateLimit(spec.RateLimit),
 			Config:            im.Config,
 			SelfHandlesOptOut: spec.SelfHandlesOptOut,
+		}
+
+		if p.rateLimit != nil {
+			limit := *p.rateLimit
+			if compat.Spec.RateLimit != nil {
+				limit.Override = compat.Spec.RateLimit.Override
+			}
+			compat.Spec.RateLimit = &limit
 		}
 	}
 
@@ -124,6 +137,9 @@ func (p *Provider) SupportsChannel(ch providertypes.Channel) bool {
 // Registry is a provider-specific registry facade over unified integrations.
 type Registry struct {
 	*integrations.Registry
+
+	// rateLimits replaces a module's default rate limit, keyed by module ID.
+	rateLimits map[string]providertypes.RateLimit
 }
 
 // Register adds a provider module to the registry.
@@ -151,6 +167,32 @@ func (r *Registry) LoadFromFS(ctx context.Context, fsys fs.FS, dir string) error
 	return nil
 }
 
+// SetDefaultRateLimits replaces the default rate limit of the given modules,
+// keyed by module ID. A module keeps its own say over whether providers may
+// set a custom limit. Call it once, before the registry is used.
+func (r *Registry) SetDefaultRateLimits(limits map[string]providertypes.RateLimit) error {
+	defaults := make(map[string]providertypes.RateLimit, len(limits))
+	for module, limit := range limits {
+		if _, ok := r.Get(module); !ok {
+			return fmt.Errorf("rate limit for unknown provider module %q", module)
+		}
+		if limit.Limit <= 0 {
+			return fmt.Errorf("rate limit for provider module %q: limit must be positive, got %d", module, limit.Limit)
+		}
+		if limit.Interval == "" {
+			limit.Interval = "1s"
+		}
+		if d, err := time.ParseDuration(limit.Interval); err != nil || d <= 0 {
+			return fmt.Errorf("rate limit for provider module %q: invalid interval %q", module, limit.Interval)
+		}
+		limit.Override = false
+		defaults[module] = limit
+	}
+
+	r.rateLimits = defaults
+	return nil
+}
+
 // Get retrieves a provider by ID.
 func (r *Registry) Get(id string) (*Provider, bool) {
 	integration, exists := r.Registry.Get(id)
@@ -162,7 +204,7 @@ func (r *Registry) Get(id string) (*Provider, bool) {
 		return nil, false
 	}
 
-	return &Provider{Integration: integration}, true
+	return r.provider(id, integration), true
 }
 
 // All returns all provider-capable modules.
@@ -171,11 +213,20 @@ func (r *Registry) All() []*Provider {
 	result := make([]*Provider, 0, len(integrations))
 	for _, integration := range integrations {
 		if _, ok := integration.ProviderSpec(); ok {
-			result = append(result, &Provider{Integration: integration})
+			result = append(result, r.provider(integration.Manifest().Metadata.ID, integration))
 		}
 	}
 
 	return result
+}
+
+func (r *Registry) provider(id string, integration *integrations.Integration) *Provider {
+	provider := &Provider{Integration: integration}
+	if limit, ok := r.rateLimits[id]; ok {
+		provider.rateLimit = &limit
+	}
+
+	return provider
 }
 
 // SupportsChannel checks if a module supports a specific channel.

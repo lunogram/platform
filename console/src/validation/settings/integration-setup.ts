@@ -12,7 +12,8 @@ export const integrationSetupSchema = z.object({
     // a scalar made zod reject every submit (the create button silently no-op'd).
     rate_limit: z
         .object({
-            limit: z.number().int().min(0),
+            // Empty means the provider follows its module's default limit.
+            limit: z.number().int().min(0).optional(),
             interval: z.string(),
         })
         .optional(),

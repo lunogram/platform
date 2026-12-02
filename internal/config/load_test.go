@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lunogram/platform/internal/mailer"
+	"github.com/lunogram/platform/pkg/modules/providers"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -285,4 +286,24 @@ mail:
 	require.NoError(t, err)
 
 	assert.Equal(t, subject, renderer.VerifyEmail("admin@example.com", "tok", time.Hour).Subject)
+}
+
+func TestLoadProviderRateLimits(t *testing.T) {
+	t.Setenv(ConfigFileEnv, writeConfig(t, `
+providers:
+  rate_limits:
+    resend:
+      limit: 2
+      interval: 1s
+    twilio:
+      limit: 30
+`))
+
+	cfg, err := Load()
+	require.NoError(t, err)
+
+	assert.Equal(t, map[string]providers.RateLimit{
+		"resend": {Limit: 2, Interval: "1s"},
+		"twilio": {Limit: 30},
+	}, cfg.Providers.DefaultRateLimits())
 }

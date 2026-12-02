@@ -13,6 +13,7 @@ import (
 	"github.com/lunogram/platform/internal/storage"
 	"github.com/lunogram/platform/internal/store"
 	"github.com/lunogram/platform/internal/webhook"
+	"github.com/lunogram/platform/pkg/modules/providers"
 )
 
 type Node struct {
@@ -32,6 +33,7 @@ type Node struct {
 	Auth       Auth           `envPrefix:"AUTH_" yaml:"auth"`
 	Nats       Nats           `envPrefix:"NATS_" yaml:"nats"`
 	WASM       WASM           `envPrefix:"WASM_" yaml:"wasm"`
+	Providers  Providers      `yaml:"providers"`
 	Webhook    Webhook        `envPrefix:"WEBHOOK_" yaml:"webhook"`
 	Link       Link           `envPrefix:"LINK_" yaml:"link"`
 	Mail       mailer.Config  `envPrefix:"MAIL_" yaml:"mail"`
@@ -345,6 +347,33 @@ type Cluster struct {
 
 type WASM struct {
 	CallTimeout time.Duration `env:"CALL_TIMEOUT" yaml:"call_timeout"`
+}
+
+// Providers configures provider modules for the whole deployment.
+type Providers struct {
+	// RateLimits replaces the default rate limit a provider module ships with,
+	// keyed by module ID (e.g. "resend"). It applies to every provider of that
+	// module without a custom limit and pre-fills the console. Whether a
+	// provider may set a custom limit stays the module's decision. File only:
+	// the environment cannot express a map of limits.
+	RateLimits map[string]ProviderRateLimit `yaml:"rate_limits"`
+}
+
+// ProviderRateLimit is a number of requests allowed per interval.
+type ProviderRateLimit struct {
+	Limit int `yaml:"limit"`
+	// Interval is a Go duration ("1s", "1m"); empty means one second.
+	Interval string `yaml:"interval"`
+}
+
+// DefaultRateLimits returns the configured rate limits in the provider
+// module's vocabulary.
+func (p Providers) DefaultRateLimits() map[string]providers.RateLimit {
+	limits := make(map[string]providers.RateLimit, len(p.RateLimits))
+	for module, limit := range p.RateLimits {
+		limits[module] = providers.RateLimit{Limit: limit.Limit, Interval: limit.Interval}
+	}
+	return limits
 }
 
 type Webhook struct {

@@ -73,7 +73,7 @@ type IntegrationFormValues = {
     config?: Record<string, unknown>
     link_wrap?: boolean
     rate_limit?: {
-        limit: number
+        limit?: number
         interval: string
     }
 }
@@ -281,7 +281,12 @@ export default function IntegrationSetup() {
                         data: provider.data,
                         module: effectiveModule ?? "",
                         link_wrap: provider?.link_wrap ?? false,
-                        rate_limit: provider?.rate_limit,
+                        // A stored 0 means the provider follows its module's
+                        // default, which the empty field shows as placeholder.
+                        rate_limit: provider?.rate_limit && {
+                            limit: provider.rate_limit.limit || undefined,
+                            interval: provider.rate_limit.interval,
+                        },
                     }
                   : {
                         kind: "provider",
@@ -290,7 +295,7 @@ export default function IntegrationSetup() {
                         module: effectiveModule ?? "",
                         link_wrap: false,
                         rate_limit: {
-                            limit: manifestRateLimit?.limit ?? 0,
+                            limit: undefined,
                             interval: manifestRateLimit?.interval ?? "1s",
                         },
                     },
@@ -390,7 +395,10 @@ export default function IntegrationSetup() {
             }
 
             if (rateLimitOverride) {
-                body.rate_limit = values.rate_limit
+                body.rate_limit = {
+                    limit: values.rate_limit?.limit ?? 0,
+                    interval: values.rate_limit?.interval ?? "1s",
+                }
             }
 
             if (isEdit && provider?.id) {
@@ -709,7 +717,10 @@ export default function IntegrationSetup() {
                                                         )}
                                                         className="w-28"
                                                         {...form.register("rate_limit.limit", {
-                                                            valueAsNumber: true,
+                                                            setValueAs: (value) =>
+                                                                value === "" || value == null
+                                                                    ? undefined
+                                                                    : Number(value),
                                                             min: 0,
                                                             max: maxRateLimit ?? undefined,
                                                         })}
