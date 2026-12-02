@@ -42,6 +42,8 @@ make build
 make logger
 ```
 
+Export functions with `//go:wasmexport`, not `//go:export`. TinyGo runs a `//go:export` function outside any goroutine, so `crypto/sha256`, `crypto/hmac`, `crypto/ecdsa` and the rest of the FIPS 140 code path dereference a nil goroutine and trap with `wasm error: unreachable`.
+
 ---
 
 ## Actions

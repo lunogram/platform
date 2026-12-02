@@ -28,7 +28,7 @@ type WebhookInput struct {
 	Body     string            `json:"body,omitempty"`
 }
 
-//go:export manifest
+//go:wasmexport manifest
 func Manifest() int32 {
 	manifest := modules.IntegrationManifest{
 		APIVersion: "v1",
@@ -115,7 +115,7 @@ func Manifest() int32 {
 	return 0
 }
 
-//go:export validate
+//go:wasmexport validate
 func Validate() int32 {
 	var req modules.ValidateRequest
 	err := pdk.InputJSON(&req)
@@ -139,7 +139,7 @@ func Validate() int32 {
 	return 0
 }
 
-//go:export action_send_request
+//go:wasmexport action_send_request
 func SendRequest() int32 {
 	var req actiontypes.ExecuteRequest[WebhookConfig]
 	err := pdk.InputJSON(&req)
@@ -254,7 +254,7 @@ func SendRequest() int32 {
 	return 0
 }
 
-//go:export action_preview_send_request
+//go:wasmexport action_preview_send_request
 func Preview() int32 {
 	pdk.Output(previewHTML)
 	return 0

@@ -34,7 +34,7 @@ func providerCapabilitySpec() json.RawMessage {
 	return spec
 }
 
-//go:export manifest
+//go:wasmexport manifest
 func Manifest() int32 {
 	manifest := modules.IntegrationManifest{
 		APIVersion: "v1",
@@ -85,7 +85,7 @@ func Manifest() int32 {
 
 type Config struct{}
 
-//go:export provider_send
+//go:wasmexport provider_send
 func Send() int32 {
 	var req providers.SendRequest[Config]
 	err := pdk.InputJSON(&req)

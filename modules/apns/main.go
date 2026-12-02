@@ -28,7 +28,7 @@ const (
 	sendStatusPartial = "partial"
 )
 
-//go:export manifest
+//go:wasmexport manifest
 func Manifest() int32 {
 	manifest := modules.IntegrationManifest{
 		APIVersion: "v1",
@@ -134,7 +134,7 @@ type Config struct {
 	Production *bool  `json:"apnsProduction"`
 }
 
-//go:export provider_send
+//go:wasmexport provider_send
 func Send() int32 {
 	var req providers.SendRequest[Config]
 	if err := pdk.InputJSON(&req); err != nil {
