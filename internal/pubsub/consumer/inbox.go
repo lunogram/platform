@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -68,6 +70,24 @@ func newInboxHandler(
 // This allows tracking repeated actions (e.g. multiple reads of the same
 // message) as individual events.
 func PublishInboxLifecycleEvent(ctx context.Context, pub pubsub.Publisher, message *subjects.InboxMessage, eventName string) error {
+	return publishInboxEvent(ctx, pub, message, eventName, inboxEventDetails{})
+}
+
+// inboxEventDetails is what publishInboxEvent adds to the event of an inbox
+// message.
+type inboxEventDetails struct {
+	// Data is merged into the fields describing the message.
+	Data map[string]any
+	// OccurredAt is when the event happened; nil means now.
+	OccurredAt *time.Time
+	// MsgID deduplicates the publish within the stream's duplicates window;
+	// empty publishes every time.
+	MsgID string
+}
+
+// publishInboxEvent publishes eventName for the user or organization that owns
+// message.
+func publishInboxEvent(ctx context.Context, pub pubsub.Publisher, message *subjects.InboxMessage, eventName string, details inboxEventDetails) error {
 	if pub == nil {
 		return fmt.Errorf("inbox events: publisher is nil")
 	}
@@ -85,22 +105,30 @@ func PublishInboxLifecycleEvent(ctx context.Context, pub pubsub.Publisher, messa
 	if message.BroadcastID != nil {
 		data["broadcast_id"] = message.BroadcastID.String()
 	}
+	maps.Copy(data, details.Data)
+
+	var opts []pubsub.PublishOption
+	if details.MsgID != "" {
+		opts = append(opts, pubsub.WithMsgID(details.MsgID))
+	}
 
 	switch {
 	case message.UserID != nil:
 		return pub.Publish(ctx, schemas.UserEventsProcess(message.ProjectID), schemas.UserEvent{
-			ProjectID: message.ProjectID,
-			UserID:    *message.UserID,
-			Name:      eventName,
-			Data:      data,
-		})
+			ProjectID:  message.ProjectID,
+			UserID:     *message.UserID,
+			Name:       eventName,
+			Data:       data,
+			OccurredAt: details.OccurredAt,
+		}, opts...)
 	case message.OrganizationID != nil:
 		return pub.Publish(ctx, schemas.OrganizationEventsProcess(message.ProjectID), schemas.OrganizationEvent{
 			ProjectID:      message.ProjectID,
 			OrganizationID: *message.OrganizationID,
 			Name:           eventName,
 			Data:           data,
-		})
+			OccurredAt:     details.OccurredAt,
+		}, opts...)
 	default:
 		return fmt.Errorf("inbox events: message %s has neither user_id nor organization_id", message.ID)
 	}
@@ -309,12 +337,42 @@ func (h *InboxHandler) DispatchDirect(ctx context.Context, msg jetstream.Msg, me
 		return err
 	}
 
-	if _, err := providerModule.Send(ctx, request); err != nil {
+	resp, err := providerModule.Send(ctx, request)
+	if err != nil {
 		h.logger.Error("failed to send inbox message via provider", zap.Error(err), zap.Stringer("message_id", message.ID))
 		return h.gate.SendFailed(ctx, message, recipient, err)
 	}
 
+	mapping := schemas.ProviderMessageSent{ProjectID: message.ProjectID, ProviderID: providerConfig.Provider.ID}
+	if message.UserID != nil {
+		mapping.UserInboxMessageID = message.ID
+	} else {
+		mapping.OrganizationInboxMessageID = message.ID
+	}
+	h.publishProviderMessage(ctx, h.logger, providerModule, resp, mapping)
+
 	return nil
+}
+
+// publishProviderMessage queues the mapping from the ID the provider returned
+// for a send to its inbox message, so a webhook that identifies the message
+// only by that ID can be correlated. Modules without a webhook never need it.
+//
+// The providers-messages consumer records the mapping and retries on its own.
+// A failure to queue it is logged rather than returned: the message has been
+// sent, and redelivering the dispatch could send it again.
+func (h *InboxHandler) publishProviderMessage(ctx context.Context, logger *zap.Logger, module *internalProviders.Provider, resp *providers.SendResponse, mapping schemas.ProviderMessageSent) {
+	if resp == nil || resp.ID == "" || !module.SupportsWebhook() {
+		return
+	}
+
+	mapping.ProviderMessageID = resp.ID
+	if err := h.pub.Publish(ctx, schemas.ProvidersMessages(mapping.ProjectID), mapping); err != nil {
+		logger.Error("failed to queue provider message ID",
+			zap.Error(err),
+			zap.String("provider_message_id", resp.ID),
+		)
+	}
 }
 
 // FanOutPush publishes one NATS message per (inbox_message, provider) pair on

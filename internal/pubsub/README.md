@@ -151,4 +151,18 @@ graph TB
     %% Inbox push dispatch handlers
     UserInboxDispatchSubject -->|Consume| UserInboxDispatchHandler["User Inbox Dispatch Handler"]
     OrgInboxDispatchSubject -->|Consume| OrgInboxDispatchHandler["Organization Inbox Dispatch Handler"]
+
+    %% Provider message mappings, for providers whose webhooks cannot echo the inbox message ID
+    UserInboxHandler -->|Provider Message ID| ProviderMessagesSubject["providers.messages.{project_id}"]
+    OrgInboxHandler -->|Provider Message ID| ProviderMessagesSubject
+    UserInboxDispatchHandler -->|Provider Message ID| ProviderMessagesSubject
+    OrgInboxDispatchHandler -->|Provider Message ID| ProviderMessagesSubject
+    ProviderMessagesSubject -->|Consume| ProviderMessagesHandler["Provider Messages Handler (records provider_messages)"]
+
+    %% Provider webhooks: deduplicated by a content-derived Msg-Id, correlated with the inbox message,
+    %% retried with DefaultBackOff while the provider message ID is unrecorded, dropped after 6 deliveries
+    Provider[Provider Webhook] -->|"POST /webhooks/{project_id}/providers/{provider_id}"| ProvidersWebhookSubject["providers.webhooks.{project_id}"]
+    ProvidersWebhookSubject -->|Consume| ProviderWebhooksHandler["Provider Webhooks Handler"]
+    ProviderWebhooksHandler -->|"provider.* event (user)"| EventSubject
+    ProviderWebhooksHandler -->|"provider.* event (organization)"| OrgEventSubject
 ```

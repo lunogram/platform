@@ -79,6 +79,14 @@ func (r *Router) HandleStream(stream, consumer string, handler HandlerFunc) {
 			}
 
 			metrics.NATSMessagesNackedTotal.WithLabelValues(stream, consumer).Inc()
+			if delayed, ok := IsDelayed(err); ok {
+				if err := msg.NakWithDelay(delayed.Delay); err != nil {
+					log.Error("failed to NAK message, shutting down...", zap.Error(err))
+					r.ctx.Shutdown()
+				}
+				return
+			}
+
 			if err := msg.Nak(); err != nil {
 				log.Error("failed to NAK message, shutting down...", zap.Error(err))
 				r.ctx.Shutdown()
@@ -150,4 +158,40 @@ func WithInProgress(handler HandlerFunc) HandlerFunc {
 		defer close(done)
 		return handler(ctx, msg)
 	}
+}
+
+// WithDelayedRetry wraps a handler so that a failed message is redelivered
+// after the DefaultBackOff delay for its delivery count rather than
+// immediately. Permanent, rate-limited, and already delayed errors keep their
+// own handling.
+func WithDelayedRetry(handler HandlerFunc) HandlerFunc {
+	return func(ctx context.Context, msg jetstream.Msg) error {
+		err := handler(ctx, msg)
+		if err == nil || IsPermanent(err) {
+			return err
+		}
+		if _, ok := IsRateLimited(err); ok {
+			return err
+		}
+		if _, ok := IsDelayed(err); ok {
+			return err
+		}
+		return RetryAfter(err, backOffDelay(deliveryCount(msg)))
+	}
+}
+
+// deliveryCount returns how often msg has been delivered, counting the
+// current delivery.
+func deliveryCount(msg jetstream.Msg) int {
+	meta, err := msg.Metadata()
+	if err != nil || meta.NumDelivered == 0 {
+		return 1
+	}
+	return int(meta.NumDelivered)
+}
+
+// backOffDelay returns the DefaultBackOff delay before the redelivery that
+// follows delivery number delivery.
+func backOffDelay(delivery int) time.Duration {
+	return DefaultBackOff[min(max(delivery, 1), len(DefaultBackOff))-1]
 }

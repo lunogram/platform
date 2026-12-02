@@ -102,11 +102,17 @@ func ProviderWebhookHandler(logger *zap.Logger, mgmt *management.State, registry
 		// Publish each event to NATS on the provider webhooks subject.
 		// Events are validated against the canonical set of provider event names
 		// so that WASM modules cannot inject arbitrary event names into the pipeline.
-		// TODO(events-log-consumer): build a NATS consumer on
-		// schemas.ProvidersWebhook(projectID) that joins the InboxMessageID
-		// back to the originating inbox message and writes a row to the
-		// events log. Tracked as a follow-up issue.
+		// The providers-webhooks consumer correlates each event with its inbox
+		// message, resolving MessageID for providers that cannot echo the inbox
+		// message ID back, and records it on the message's user or organization.
 		for _, event := range res.Events {
+			if event.InboxMessageID == uuid.Nil && event.MessageID == "" {
+				logger.Warn("webhook event identifies no message, skipping",
+					zap.String("event_name", event.EventName.String()),
+				)
+				continue
+			}
+
 			webhookEvent := schemas.ProviderWebhookEvent{
 				ProjectID:      projectID,
 				ProviderID:     providerID,
@@ -119,14 +125,17 @@ func ProviderWebhookHandler(logger *zap.Logger, mgmt *management.State, registry
 				Data:           event.Data,
 			}
 
-			if event.InboxMessageID == uuid.Nil {
-				logger.Warn("webhook event has no inbox message ID, skipping",
-					zap.String("event_name", event.EventName.String()),
-				)
-				continue
+			// A provider retrying the webhook, e.g. after a lost response,
+			// resends the same events; the content-derived ID lets JetStream
+			// drop the copies within the stream's duplicates window.
+			webhookEvent.ID, err = schemas.ProviderWebhookEventID(webhookEvent)
+			if err != nil {
+				logger.Error("failed to identify webhook event", zap.Error(err))
+				w.WriteHeader(http.StatusInternalServerError)
+				return
 			}
 
-			err = pub.Publish(ctx, schemas.ProvidersWebhook(projectID), webhookEvent)
+			err = pub.Publish(ctx, schemas.ProvidersWebhook(projectID), webhookEvent, pubsub.WithMsgID("provider-webhook:"+webhookEvent.ID))
 			if err != nil {
 				logger.Error("failed to publish webhook event",
 					zap.String("event_name", event.EventName.String()),

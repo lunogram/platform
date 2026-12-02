@@ -15,8 +15,9 @@ func NewState(db store.DB, logger *zap.Logger) *State {
 		RulesStore:         NewRulesStore(db),
 		ActionsStore:       NewActionsStore(db),
 
-		InboxStore:     NewInboxStore(db),
-		ScheduledStore: NewScheduledStore(db, logger),
+		InboxStore:            NewInboxStore(db),
+		ScheduledStore:        NewScheduledStore(db, logger),
+		ProviderMessagesStore: NewProviderMessagesStore(db),
 	}
 }
 
@@ -31,4 +32,5 @@ type State struct {
 
 	*InboxStore
 	*ScheduledStore
+	*ProviderMessagesStore
 }

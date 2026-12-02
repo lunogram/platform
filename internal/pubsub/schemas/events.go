@@ -1,6 +1,8 @@
 package schemas
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -83,6 +85,9 @@ type UserEvent struct {
 	UserID      uuid.UUID      `json:"user_id"`
 	Identifiers []ExternalID   `json:"identifiers,omitempty"`
 	Data        map[string]any `json:"data"`
+	// OccurredAt is when the event happened, if that is earlier than when it
+	// is processed. Unset means now.
+	OccurredAt *time.Time `json:"occurred_at,omitempty"`
 }
 
 type User struct {
@@ -290,6 +295,9 @@ type OrganizationEvent struct {
 	OrganizationID          uuid.UUID      `json:"organization_id"`
 	OrganizationIdentifiers []ExternalID   `json:"organization_identifiers,omitempty"`
 	Data                    map[string]any `json:"data"`
+	// OccurredAt is when the event happened, if that is earlier than when it
+	// is processed. Unset means now.
+	OccurredAt *time.Time `json:"occurred_at,omitempty"`
 }
 
 // InboxMessage is the wire shape published on users.inbox.process /
@@ -649,6 +657,9 @@ func EmailRender(projectID uuid.UUID) Subject {
 
 // ProviderWebhookEvent represents a delivery event received from a provider webhook.
 type ProviderWebhookEvent struct {
+	// ID identifies the event across provider retries of the same webhook.
+	// See ProviderWebhookEventID.
+	ID         string    `json:"id,omitempty"`
 	ProjectID  uuid.UUID `json:"project_id"`
 	ProviderID uuid.UUID `json:"provider_id"`
 	Module     string    `json:"module"`
@@ -665,9 +676,38 @@ type ProviderWebhookEvent struct {
 	Data           map[string]any `json:"data,omitempty"`
 }
 
+// ProviderWebhookEventID derives an ID for event from its content. A provider
+// that retries a webhook resends the same payload, so a retried event gets
+// the same ID while events that differ in anything, their timestamp included,
+// do not.
+func ProviderWebhookEventID(event ProviderWebhookEvent) (string, error) {
+	event.ID = ""
+	content, err := json.Marshal(event)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:]), nil
+}
+
 // ProvidersWebhook returns the NATS subject for provider webhook events.
 func ProvidersWebhook(projectID uuid.UUID) Subject {
 	return Subject(fmt.Sprintf("providers.webhooks.%s", projectID))
+}
+
+// ProviderMessageSent maps the ID a provider returned for a send to the inbox
+// message it delivered. Exactly one of the inbox message IDs is set.
+type ProviderMessageSent struct {
+	ProjectID                  uuid.UUID `json:"project_id"`
+	ProviderID                 uuid.UUID `json:"provider_id"`
+	ProviderMessageID          string    `json:"provider_message_id"`
+	UserInboxMessageID         uuid.UUID `json:"user_inbox_message_id,omitempty"`
+	OrganizationInboxMessageID uuid.UUID `json:"organization_inbox_message_id,omitempty"`
+}
+
+// ProvidersMessages returns the NATS subject for provider message mappings.
+func ProvidersMessages(projectID uuid.UUID) Subject {
+	return Subject(fmt.Sprintf("providers.messages.%s", projectID))
 }
 
 // ScheduledProcess returns the NATS subject for scheduled processing (both user and organization).

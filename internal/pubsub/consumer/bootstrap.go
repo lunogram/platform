@@ -510,6 +510,38 @@ func Bootstrap(ctx graceful.Context, logger *zap.Logger, jet jetstream.JetStream
 		MaxDeliver:    ProcessMaxDeliver,
 	})
 
+	bootstrap.EnsureStream(ctx, jetstream.StreamConfig{
+		Name:        ns.Stream(StreamProviders),
+		Description: "Provider message mappings and webhook events",
+		Subjects:    []string{ns.Subject("providers.messages.>"), ns.Subject("providers.webhooks.>")},
+		Discard:     jetstream.DiscardOld,
+		MaxAge:      24 * time.Hour,
+		Replicas:    1,
+		// Webhook events are published with a content-derived Msg-Id so a
+		// provider retrying the same webhook is recorded once. The window
+		// covers AhaSend's full retry schedule (about 16 minutes) and the
+		// early retries of providers that retry for longer.
+		Duplicates: 1 * time.Hour,
+	})
+
+	bootstrap.EnsureConsumer(ctx, ns.Stream(StreamProviders), jetstream.ConsumerConfig{
+		Name:          ns.Consumer(ConsumerProviderMessages),
+		Description:   "Records the provider message IDs of sent inbox messages",
+		AckPolicy:     jetstream.AckExplicitPolicy,
+		FilterSubject: ns.Subject("providers.messages.>"),
+		BackOff:       DefaultBackOff,
+		MaxDeliver:    ProcessMaxDeliver,
+	})
+
+	bootstrap.EnsureConsumer(ctx, ns.Stream(StreamProviders), jetstream.ConsumerConfig{
+		Name:          ns.Consumer(ConsumerProviderWebhooks),
+		Description:   "Correlates provider webhook events with inbox messages",
+		AckPolicy:     jetstream.AckExplicitPolicy,
+		FilterSubject: ns.Subject("providers.webhooks.>"),
+		BackOff:       DefaultBackOff,
+		MaxDeliver:    ProviderWebhooksMaxDeliver,
+	})
+
 	return bootstrap.Error()
 }
 

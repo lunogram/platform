@@ -93,8 +93,10 @@ type WebhookEvent struct {
 	// correlation.
 	InboxMessageID uuid.UUID `json:"inbox_message_id,omitempty"`
 
-	// Timestamp is when the event occurred according to the provider.
-	// ISO 8601 format. Falls back to receipt time if not available.
+	// Timestamp is when the event occurred according to the provider, in
+	// ISO 8601 format. Leave it empty when the provider gives none: the host
+	// then records the event at receipt. A module must not fill in its own
+	// time, which would make a retried webhook look like a new event.
 	Timestamp string `json:"timestamp,omitempty"`
 
 	// Data contains provider-specific event metadata.
