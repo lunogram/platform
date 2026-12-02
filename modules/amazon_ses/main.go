@@ -100,7 +100,7 @@ func (c *SESv2Client) SendEmail(req *SESv2SendEmailRequest) (string, error) {
 	return res.MessageId, nil
 }
 
-//go:export manifest
+//go:wasmexport manifest
 func Manifest() int32 {
 	manifest := modules.IntegrationManifest{
 		APIVersion: "v1",
@@ -170,7 +170,7 @@ func Manifest() int32 {
 	return ExitSuccess
 }
 
-//go:export provider_send
+//go:wasmexport provider_send
 func Send() int32 {
 	var req providers.SendRequest[Config]
 	if err := pdk.InputJSON(&req); err != nil {
@@ -243,7 +243,7 @@ func Send() int32 {
 	return ExitSuccess
 }
 
-//go:export provider_webhook
+//go:wasmexport provider_webhook
 func WebhookHandler() int32 {
 	var req providers.WebhookRequest
 	if err := pdk.InputJSON(&req); err != nil {
@@ -264,7 +264,7 @@ func WebhookHandler() int32 {
 	return ExitSuccess
 }
 
-//go:export validate
+//go:wasmexport validate
 func Validate() int32 {
 	var req modules.ValidateRequest
 	if err := pdk.InputJSON(&req); err != nil {

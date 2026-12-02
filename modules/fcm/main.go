@@ -28,7 +28,7 @@ const (
 	sendStatusPartial = "partial"
 )
 
-//go:export manifest
+//go:wasmexport manifest
 func Manifest() int32 {
 	manifest := modules.IntegrationManifest{
 		APIVersion: "v1",
@@ -114,7 +114,7 @@ type serviceAccount struct {
 	TokenURI    string `json:"token_uri"`
 }
 
-//go:export provider_send
+//go:wasmexport provider_send
 func Send() (code int32) {
 	stage := "init"
 	defer func() {
