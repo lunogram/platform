@@ -21,6 +21,7 @@ import { PhoneFrame } from "@/components/preview/PhoneFrame"
 import { PushFrame } from "@/components/preview/PushFrame"
 import { InboxNotificationCenter } from "@/views/campaign/template/inbox/InboxNotificationCenter"
 import { failureNoticeClassName, getMessageFailure } from "@/components/inbox-failure-meta"
+import { getMessageTitle } from "@/components/inbox/message-content"
 
 type InboxMessage = components["schemas"]["InboxMessage"]
 
@@ -168,7 +169,7 @@ export default function Preview({
             )
         }
     } else if (message) {
-        const title = typeof message.content?.title === "string" ? message.content.title : ""
+        const title = getMessageTitle(message)
         const body = typeof message.content?.body === "string" ? message.content.body : ""
         const html = typeof message.content?.html === "string" ? message.content.html : ""
         const sentAt = message.sent_at ? new Date(message.sent_at) : null

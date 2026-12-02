@@ -182,7 +182,7 @@ export function EmailFrame({
                 </div>
             </div>
 
-            <div className="border-t border-gray-100 flex-1">
+            <div className="border-t border-gray-100 flex-1 flex flex-col">
                 {children || (
                     <div className="text-center py-12 text-gray-400 italic text-sm">
                         {noContentLabel}
