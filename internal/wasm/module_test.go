@@ -1,8 +1,11 @@
 package wasm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -170,6 +173,47 @@ func TestModuleCallWithContextDeadline(t *testing.T) {
 	assert.NotEmpty(t, output)
 }
 
+// A module is shared by every consumer goroutine in the process, so concurrent
+// calls must neither corrupt each other nor leave the module unusable.
+func TestModuleCallConcurrent(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+
+	module := loadTestProviderModule(t)
+	defer module.Close(t.Context())
+
+	_, want, err := module.Call(t.Context(), "manifest", nil)
+	require.NoError(t, err)
+
+	const workers, calls = 16, 8
+	errs := make(chan error, workers*calls)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range calls {
+				code, got, err := module.Call(t.Context(), "manifest", nil)
+				switch {
+				case err != nil:
+					errs <- err
+				case code != 0:
+					errs <- fmt.Errorf("exit code %d", code)
+				case !bytes.Equal(got, want):
+					errs <- fmt.Errorf("output mismatch: %q", got)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Error(err)
+	}
+}
+
 func TestModuleClose(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
@@ -199,7 +243,7 @@ func TestModuleCloseWithCanceledContext(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestNewPlugin(t *testing.T) {
+func TestCompilePlugin(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
 	}
@@ -223,7 +267,7 @@ func TestNewPlugin(t *testing.T) {
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			logger := zaptest.NewLogger(t)
-			plugin, err := NewPlugin(t.Context(), test.data, logger)
+			plugin, err := CompilePlugin(t.Context(), test.data, logger)
 
 			if test.wantErr {
 				require.Error(t, err)
