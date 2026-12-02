@@ -129,6 +129,24 @@ The asymmetry is deliberate. An absent override is a deployment that did not ask
 
 ---
 
+## Provider rate limits
+
+Every provider module ships a default rate limit — Resend allows 5 requests per second. A deployment whose provider accounts allow less replaces that default per module, by module ID:
+
+```yaml
+providers:
+  rate_limits:
+    resend:
+      limit: 2
+      interval: 1s
+```
+
+The default applies to every provider of that module without a custom limit of its own, and the console shows it in the empty custom-limit field. A provider with a custom limit keeps it; clear the field on the provider to have it follow the default again. Whether a provider may set a custom limit at all stays the module's decision.
+
+This setting exists only in the file. An unknown module ID, a limit that is not positive, or an interval that is not a duration stops the service from starting.
+
+---
+
 ## A complete example
 
 The repository ships [`etc/lunogram.example.yaml`](https://github.com/lunogram/platform/blob/main/etc/lunogram.example.yaml), which is the file to copy.

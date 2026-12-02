@@ -130,6 +130,9 @@ func run() error {
 	logger.Info("initializing provider registry facade")
 
 	providersRegisrtry := providers.NewRegistryFromIntegrations(integrationRegistry)
+	if err := providersRegisrtry.SetDefaultRateLimits(conf.Providers.DefaultRateLimits()); err != nil {
+		return err
+	}
 
 	logger.Info("initializing action registry facade")
 

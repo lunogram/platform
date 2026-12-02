@@ -107,6 +107,15 @@ mail:
     # The invitation also has .ProjectName and .InviterName.
     # project_invite:
 
+# Replace the default rate limit a provider module ships with, by module ID. It
+# applies to every provider of that module without a custom limit of its own.
+# An unknown module ID stops the service from starting.
+# providers:
+#   rate_limits:
+#     resend:
+#       limit: 2
+#       interval: 1s
+
 webhook:
   # The outbound hook engine, declared inline. A deployment that already ships a
   # standalone hooks file can keep pointing WEBHOOK_CONFIG_FILE at it instead;

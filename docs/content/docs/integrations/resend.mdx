@@ -114,11 +114,11 @@ High bounce or complaint rates can affect your sending reputation.
 
 ### Rate Limits
 
-Resend has rate limits based on your plan. If you're hitting limits:
+Resend has rate limits based on your plan, and answers a send over the limit with `429 Too Many Requests`. Lunogram retries those, but they are avoidable: Lunogram paces each provider's sends, at 5 requests per second unless told otherwise.
 
-1. Check your current plan limits in the Resend dashboard
-2. Consider upgrading your plan for higher limits
-3. Implement rate limiting in your journey designs
+1. Check your plan's limit in the Resend dashboard
+2. Set a **Custom Rate Limit** on the provider in **Integrations**, or have your operator set a lower default for every Resend provider with [`providers.rate_limits`](/settings/configuration#provider-rate-limits)
+3. Consider upgrading your plan for higher limits
 
 ## Resources
 

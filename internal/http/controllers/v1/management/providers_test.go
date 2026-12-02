@@ -471,3 +471,50 @@ func TestDeleteLockedProvider(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, res.Code, res.Body.String())
 	})
 }
+
+func TestUpdateProviderClearsCustomRateLimit(t *testing.T) {
+	t.Parallel()
+
+	logger := zaptest.NewLogger(t)
+	ctx := graceful.NewContext(t.Context())
+	t.Cleanup(ctx.Shutdown)
+	mgmt, _, _ := teststore.RunPostgreSQL(t)
+
+	projects := management.NewProjectsStore(mgmt)
+	projectID, err := projects.CreateProject(ctx, DefaultProject)
+	require.NoError(t, err)
+
+	actor := rbac.NewActor(rbac.ActorAdmin, uuid.New().String(),
+		rbac.WithOrganizationID(uuid.New()),
+		rbac.WithProjectID(projectID),
+	)
+	engine, actorCtx := rbac.TestSetup(t, ctx, actor, "owner", "admin")
+	controller := NewProvidersController(logger, mgmt, newTestProviderRegistry(t), engine, "http://localhost:8080")
+
+	providerStore := management.NewProvidersStore(mgmt)
+	providerID, err := providerStore.CreateProvider(ctx, management.Provider{
+		ProjectID:    projectID,
+		Module:       "unlocked-provider",
+		Channels:     management.Channels{"email"},
+		Name:         "Mail",
+		Data:         json.RawMessage(`{}`),
+		RateLimit:    5,
+		RateInterval: "1s",
+	})
+	require.NoError(t, err)
+
+	bb, err := json.Marshal(oapi.UpdateProviderJSONRequestBody{
+		RateLimit: &oapi.RateLimit{Limit: 0, Interval: "1s"},
+	})
+	require.NoError(t, err)
+
+	res := httptest.NewRecorder()
+	req := httptest.NewRequest("PATCH", "/v1/providers/unlocked-provider/"+providerID.String(), bytes.NewReader(bb))
+	req = req.WithContext(actorCtx)
+	controller.UpdateProvider(res, req, projectID, "unlocked-provider", providerID)
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+
+	provider, err := providerStore.GetProviderByProject(ctx, projectID, providerID)
+	require.NoError(t, err)
+	require.Equal(t, 0, provider.RateLimit)
+}

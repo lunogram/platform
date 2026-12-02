@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/lunogram/platform/internal/config"
+	"github.com/lunogram/platform/internal/wasm"
 	"github.com/lunogram/platform/internal/wasm/test"
+	"github.com/lunogram/platform/pkg/modules"
 	"github.com/lunogram/platform/pkg/modules/providers"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -380,4 +382,85 @@ func loadTestRegistry(t *testing.T) *Registry {
 	require.NoError(t, err)
 
 	return registry
+}
+
+func newRateLimitRegistry(t *testing.T) *Registry {
+	t.Helper()
+
+	cfg := config.WASM{CallTimeout: 30 * time.Second}
+	registry := NewRegistry(cfg, zaptest.NewLogger(t))
+
+	register := func(id string, limit *modules.RateLimit) {
+		spec, err := json.Marshal(modules.ProviderSpec{
+			Channels:  []modules.Channel{modules.ChannelEmail},
+			RateLimit: limit,
+		})
+		require.NoError(t, err)
+
+		require.NoError(t, registry.Registry.Register(wasm.NewTestModule(modules.IntegrationManifest{
+			APIVersion:   "v1",
+			Metadata:     modules.Metadata{ID: id},
+			Capabilities: []modules.Capability{{Type: "provider", Version: "v1", Spec: spec}},
+		}, cfg)))
+	}
+
+	register("overridable", &modules.RateLimit{Limit: 5, Interval: "1s", Override: true})
+	register("unlimited", nil)
+
+	return registry
+}
+
+func TestRegistrySetDefaultRateLimits(t *testing.T) {
+	registry := newRateLimitRegistry(t)
+
+	err := registry.SetDefaultRateLimits(map[string]providers.RateLimit{
+		"overridable": {Limit: 2, Interval: "1s"},
+		"unlimited":   {Limit: 100},
+	})
+	require.NoError(t, err)
+
+	overridable, ok := registry.Get("overridable")
+	require.True(t, ok)
+	assert.Equal(t, &providers.RateLimit{Limit: 2, Interval: "1s", Override: true}, overridable.Manifest().Spec.RateLimit)
+
+	unlimited, ok := registry.Get("unlimited")
+	require.True(t, ok)
+	assert.Equal(t, &providers.RateLimit{Limit: 100, Interval: "1s"}, unlimited.Manifest().Spec.RateLimit)
+
+	for _, provider := range registry.All() {
+		switch provider.Manifest().Metadata.ID {
+		case "overridable":
+			assert.Equal(t, 2, provider.Manifest().Spec.RateLimit.Limit)
+		case "unlimited":
+			assert.Equal(t, 100, provider.Manifest().Spec.RateLimit.Limit)
+		}
+	}
+}
+
+func TestRegistryWithoutDefaultRateLimits(t *testing.T) {
+	registry := newRateLimitRegistry(t)
+
+	provider, ok := registry.Get("overridable")
+	require.True(t, ok)
+	assert.Equal(t, &providers.RateLimit{Limit: 5, Interval: "1s", Override: true}, provider.Manifest().Spec.RateLimit)
+}
+
+func TestRegistrySetDefaultRateLimitsRejects(t *testing.T) {
+	tests := map[string]map[string]providers.RateLimit{
+		"unknown module":    {"missing": {Limit: 2, Interval: "1s"}},
+		"zero limit":        {"overridable": {Limit: 0, Interval: "1s"}},
+		"invalid interval":  {"overridable": {Limit: 2, Interval: "soon"}},
+		"negative interval": {"overridable": {Limit: 2, Interval: "-1s"}},
+	}
+
+	for name, limits := range tests {
+		t.Run(name, func(t *testing.T) {
+			registry := newRateLimitRegistry(t)
+			require.Error(t, registry.SetDefaultRateLimits(limits))
+
+			provider, ok := registry.Get("overridable")
+			require.True(t, ok)
+			assert.Equal(t, 5, provider.Manifest().Spec.RateLimit.Limit)
+		})
+	}
 }

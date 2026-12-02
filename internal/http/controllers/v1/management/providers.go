@@ -394,9 +394,9 @@ func (srv *ProvidersController) UpdateProvider(w http.ResponseWriter, r *http.Re
 	}
 
 	if body.RateLimit != nil {
-		if body.RateLimit.Limit > 0 {
-			update.RateLimit = &body.RateLimit.Limit
-		}
+		// A limit of 0 clears the custom limit, so the provider follows its
+		// module's default again.
+		update.RateLimit = &body.RateLimit.Limit
 		if body.RateLimit.Interval != "" {
 			update.RateInterval = &body.RateLimit.Interval
 		}
