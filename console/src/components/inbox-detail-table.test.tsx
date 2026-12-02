@@ -93,4 +93,25 @@ describe("InboxDetailTable", () => {
         await waitFor(() => expect(toast.error).toHaveBeenCalledWith("message is locked"))
         expect(toast.success).not.toHaveBeenCalled()
     })
+
+    it("shows a campaign email's subject in the row and the preview", async () => {
+        const email = {
+            ...message,
+            id: "m2",
+            channel: "email",
+            content: {
+                subject: "Tomorrow: Meetup No. 7",
+                html: "<p>See you tomorrow</p>",
+                text: "See you tomorrow",
+            },
+        }
+        vi.mocked(oapiClient.GET).mockResolvedValue(ok({ results: [email], total: 1 }))
+
+        renderTable()
+        expect(await screen.findByText("Tomorrow: Meetup No. 7")).toBeTruthy()
+        await userEvent.click(screen.getByRole("button", { name: "Toggle message details" }))
+
+        await waitFor(() => expect(screen.getAllByText("Tomorrow: Meetup No. 7")).toHaveLength(2))
+        expect(screen.queryByText("No subject")).toBeNull()
+    })
 })

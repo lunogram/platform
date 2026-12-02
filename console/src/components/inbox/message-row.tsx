@@ -28,6 +28,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { TableCell, TableRow } from "@/components/ui/table"
+import { getMessageTitle } from "./message-content"
 import type { InboxEvent, InboxMessage } from "./queries"
 
 interface InboxMessageRowProps {
@@ -52,7 +53,7 @@ export function InboxMessageRow({
     const settled = !!message.failed_at
     const channelMeta = getChannelMeta(message.channel, t)
     const ChannelIcon = channelMeta.icon
-    const messageTitle = typeof message.content?.title === "string" ? message.content.title : ""
+    const messageTitle = getMessageTitle(message)
     const messageBody = typeof message.content?.body === "string" ? message.content.body : ""
 
     return (

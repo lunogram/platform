@@ -138,7 +138,7 @@ export function MessageExpandedRow({ message }: { message: InboxMessage }) {
             show: !!message.sender_identity_id,
         },
         {
-            label: t("campaign", "Campaign"),
+            label: t("campaign.singular", "Campaign"),
             value: <code className="text-xs break-all">{message.campaign_id}</code>,
             show: !!message.campaign_id,
         },
