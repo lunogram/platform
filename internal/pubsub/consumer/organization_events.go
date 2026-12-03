@@ -157,6 +157,12 @@ func PublishOrganizationEventJourneyDependencies(ctx context.Context, logger *za
 				}
 			}
 
+			// Every offset of a schedule fires the same scheduled.<name> event;
+			// only enter on the offset the entrance picked.
+			if !entrance.MatchesScheduleOffset(event.Data) {
+				continue
+			}
+
 			// Evaluate event conditions in-memory
 			if rule := entrance.EntranceRule(); rule != nil {
 				match, err := evaluator.Evaluate(*rule, event.Data)

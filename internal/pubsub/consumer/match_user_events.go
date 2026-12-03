@@ -124,6 +124,10 @@ func PublishMatchedUserEntrances(ctx context.Context, logger *zap.Logger, jrny *
 				}
 			}
 
+			if !entrance.MatchesScheduleOffset(event.Data) {
+				continue
+			}
+
 			if rule := entrance.EntranceRule(); rule != nil {
 				data := map[string]any{
 					"data": event.Data,

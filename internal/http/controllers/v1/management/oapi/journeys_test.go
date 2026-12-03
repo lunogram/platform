@@ -153,3 +153,31 @@ func TestEntranceStepData_RuleAccessors(t *testing.T) {
 	require.Nil(t, list.EntranceRule())
 	require.Nil(t, list.MemberRule())
 }
+
+func TestEntranceStepData_MatchesScheduleOffset(t *testing.T) {
+	t.Parallel()
+
+	dayBefore := uuid.New()
+	atDoors := uuid.New()
+	fired := func(offset uuid.UUID) map[string]any {
+		return map[string]any{"schedule_offset_id": offset.String(), "title": "Meetup No. 11"}
+	}
+
+	picked := EntranceStepData{
+		Trigger:   TriggerScheduled,
+		Scheduled: &ScheduledTrigger{Name: "scheduled.event", OffsetID: &dayBefore},
+	}
+	require.True(t, picked.MatchesScheduleOffset(fired(dayBefore)))
+	require.False(t, picked.MatchesScheduleOffset(fired(atDoors)), "another offset of the same schedule")
+	require.False(t, picked.MatchesScheduleOffset(map[string]any{}), "no offset on the event")
+
+	// Entrances saved before offsets existed keep entering on every offset.
+	unpicked := EntranceStepData{
+		Trigger:   TriggerScheduled,
+		Scheduled: &ScheduledTrigger{Name: "scheduled.event"},
+	}
+	require.True(t, unpicked.MatchesScheduleOffset(fired(atDoors)))
+
+	event := EntranceStepData{Trigger: TriggerEvent, Event: &EventTrigger{Name: "scheduled.event"}}
+	require.True(t, event.MatchesScheduleOffset(fired(atDoors)))
+}
