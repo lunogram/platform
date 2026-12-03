@@ -53,10 +53,17 @@ func Bootstrap(ctx graceful.Context, logger *zap.Logger, jet jetstream.JetStream
 	bootstrap.EnsureStream(ctx, jetstream.StreamConfig{
 		Name:        ns.Stream(StreamUsers),
 		Description: "Responsible for receiving incoming users",
-		Subjects:    []string{ns.Subject("users.process.>"), ns.Subject("users.schema.>"), ns.Subject("users.inbox.>")},
-		Discard:     jetstream.DiscardOld,
-		MaxAge:      24 * time.Hour,
-		Replicas:    1,
+		Subjects: []string{
+			ns.Subject("users.process.>"), ns.Subject("users.schema.>"), ns.Subject("users.inbox.>"),
+			// Rate-limited inbox messages and push dispatches are republished
+			// with pubsub.At, which stores them under schedules.<subject>.
+			ns.Subject("schedules.users.inbox.>"),
+		},
+		Discard:           jetstream.DiscardOld,
+		MaxAge:            24 * time.Hour,
+		Replicas:          1,
+		AllowMsgSchedules: true,
+		AllowMsgTTL:       true,
 		// Duplicates covers Msg-Id-based dedup for inbox dispatch fan-out
 		// publishes. It must outlive the upstream inbox handler's retry
 		// window (ProcessMaxDeliver with up to 10m backoff steps) so that
@@ -324,10 +331,16 @@ func Bootstrap(ctx graceful.Context, logger *zap.Logger, jet jetstream.JetStream
 	bootstrap.EnsureStream(ctx, jetstream.StreamConfig{
 		Name:        ns.Stream(StreamOrganizations),
 		Description: "Organization processing and schema extraction",
-		Subjects:    []string{ns.Subject("organizations.process.>"), ns.Subject("organizations.schema.>"), ns.Subject("organizations.inbox.>")},
-		Discard:     jetstream.DiscardOld,
-		MaxAge:      24 * time.Hour,
-		Replicas:    1,
+		Subjects: []string{
+			ns.Subject("organizations.process.>"), ns.Subject("organizations.schema.>"), ns.Subject("organizations.inbox.>"),
+			// See StreamUsers for the scheduled inbox republish.
+			ns.Subject("schedules.organizations.inbox.>"),
+		},
+		Discard:           jetstream.DiscardOld,
+		MaxAge:            24 * time.Hour,
+		Replicas:          1,
+		AllowMsgSchedules: true,
+		AllowMsgTTL:       true,
 		// See StreamUsers for the rationale behind the duplicates window.
 		Duplicates: 1 * time.Hour,
 	})
