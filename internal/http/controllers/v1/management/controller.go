@@ -105,6 +105,7 @@ func NewController(logger *zap.Logger, managementDB, usersDB, journeyDB *sqlx.DB
 		PushProvidersController:    NewPushProvidersController(logger, managementDB, registry, engine),
 		BroadcastsController:       NewBroadcastsController(logger, managementDB, usersDB, pub, jet, engine, consumer.Namespace(cfg.Nats.Namespace)),
 		InviteController:           NewInviteController(logger, mgmt, engine, managementDB, mail, renderer),
+		CLILoginController:         NewCLILoginController(logger, mgmt, engine, rdb, cfg, limiter),
 		mail:                       mail,
 	}
 
@@ -134,6 +135,7 @@ type Controller struct {
 	*SubscriptionsController
 	*AuthController
 	*AuthMethodsController
+	*CLILoginController
 	*ActionsController
 	*EmailTemplatesController
 	*SenderIdentitiesController

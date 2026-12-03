@@ -217,6 +217,68 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /api/auth/cli:
+    post:
+      summary: Start a command-line login
+      description: >-
+        Begins a login for a command-line tool, in the shape of the OAuth 2.0
+        device authorization grant (RFC 8628). The answer carries a short user
+        code, the console address where a signed-in admin confirms it, and a
+        device token the tool polls with.
+
+
+        Nothing is granted here. Once an admin confirms the code in the console
+        and picks a project, the next poll mints an editor API key for that
+        project and hands it to the tool, once. The login lapses after
+        expires_in seconds. A deployment without Redis cannot hold the login
+        between replicas and answers 404.
+      operationId: startCLILogin
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CLILoginStartRequest"
+      responses:
+        "201":
+          description: Login started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CLILoginStart"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /api/auth/cli/token:
+    post:
+      summary: Poll a command-line login
+      description: >-
+        Reports where a command-line login stands. It is pending until an admin
+        confirms or declines the code; poll no faster than the interval the
+        start returned. An approved login returns its API key in this response
+        only and ends; a declined login ends too. A login that is unknown,
+        expired or already ended answers 404.
+      operationId: pollCLILogin
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CLILoginPollRequest"
+      responses:
+        "200":
+          description: Where the login stands
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CLILoginPoll"
+        default:
+          $ref: "#/components/responses/Error"
+
   /api/admin/profile/password:
     post:
       summary: Change your own password
@@ -5022,6 +5084,77 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /api/admin/cli-logins/{userCode}:
+    get:
+      summary: Get a pending command-line login
+      description: >-
+        Returns the pending login a user code belongs to, so the console can
+        show which tool is asking before anybody confirms it. Answers 404 once
+        the login was confirmed, declined or has expired. Only admins may call
+        this endpoint.
+      operationId: getCLILogin
+      tags:
+        - Auth
+      security:
+        - HttpBearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CLILoginUserCode"
+      responses:
+        "200":
+          description: The pending login
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CLILogin"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /api/admin/cli-logins/{userCode}/approve:
+    post:
+      summary: Approve a command-line login
+      description: >-
+        Grants the tool that started the login an editor API key for the chosen
+        project; the key is minted when the tool next polls. The code is
+        single-use. The caller needs the same permission as creating an API key
+        in the project.
+      operationId: approveCLILogin
+      tags:
+        - Auth
+      security:
+        - HttpBearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CLILoginUserCode"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CLILoginApproval"
+      responses:
+        "204":
+          description: Login approved
+        default:
+          $ref: "#/components/responses/Error"
+
+  /api/admin/cli-logins/{userCode}/decline:
+    post:
+      summary: Decline a command-line login
+      description: >-
+        Ends the login without granting anything; the tool learns it was
+        declined on its next poll. The code is single-use.
+      operationId: declineCLILogin
+      tags:
+        - Auth
+      security:
+        - HttpBearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CLILoginUserCode"
+      responses:
+        "204":
+          description: Login declined
+        default:
+          $ref: "#/components/responses/Error"
+
   /api/admin/projects/{projectID}/auth-methods:
     get:
       summary: List auth methods
@@ -6561,6 +6694,14 @@ paths:
 
 components:
   parameters:
+    CLILoginUserCode:
+      name: userCode
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength: 16
+      description: The user code the tool showed, e.g. BDFG-HJKL. Case and the dash are not significant.
     Limit:
       name: limit
       in: query
@@ -9814,6 +9955,113 @@ components:
         updated_at:
           type: string
           format: date-time
+
+    CLILoginStartRequest:
+      type: object
+      required:
+        - client_name
+      properties:
+        client_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Names the tool and machine asking, shown to the admin who confirms the code and used to name the API key.
+          example: "luno on jeroen-mbp"
+
+    CLILoginStart:
+      type: object
+      required:
+        - device_token
+        - user_code
+        - verification_url
+        - expires_in
+        - interval
+      properties:
+        device_token:
+          type: string
+          description: Secret the tool polls with. Never shown to a person.
+        user_code:
+          type: string
+          description: Short code for the person to compare with what the console shows.
+          example: "BDFG-HJKL"
+        verification_url:
+          type: string
+          format: uri
+          description: Console page that confirms this code, with the code filled in.
+        expires_in:
+          type: integer
+          description: Seconds until the login lapses.
+        interval:
+          type: integer
+          description: Seconds to wait between polls.
+
+    CLILoginPollRequest:
+      type: object
+      required:
+        - device_token
+      properties:
+        device_token:
+          type: string
+
+    CLILoginPoll:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [pending, approved, declined]
+          x-enum-varnames: [CLILoginPending, CLILoginApproved, CLILoginDeclined]
+        key:
+          $ref: "#/components/schemas/CLILoginKey"
+
+    CLILoginKey:
+      type: object
+      description: The API key an approved login grants. Returned once.
+      required:
+        - secret
+        - project_id
+        - project_name
+        - organization_id
+        - role
+      properties:
+        secret:
+          type: string
+          description: The API key, used as a Bearer token.
+        project_id:
+          type: string
+          format: uuid
+        project_name:
+          type: string
+        organization_id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/ProjectRole"
+
+    CLILogin:
+      type: object
+      required:
+        - user_code
+        - client_name
+        - expires_at
+      properties:
+        user_code:
+          type: string
+        client_name:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+
+    CLILoginApproval:
+      type: object
+      required:
+        - project_id
+      properties:
+        project_id:
+          type: string
+          format: uuid
 
     CurrentAPIKey:
       type: object

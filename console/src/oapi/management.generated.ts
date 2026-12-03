@@ -188,6 +188,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/cli": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a command-line login
+         * @description Begins a login for a command-line tool, in the shape of the OAuth 2.0 device authorization grant (RFC 8628). The answer carries a short user code, the console address where a signed-in admin confirms it, and a device token the tool polls with.
+         *
+         *     Nothing is granted here. Once an admin confirms the code in the console and picks a project, the next poll mints an editor API key for that project and hands it to the tool, once. The login lapses after expires_in seconds. A deployment without Redis cannot hold the login between replicas and answers 404.
+         */
+        post: operations["startCLILogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/cli/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Poll a command-line login
+         * @description Reports where a command-line login stands. It is pending until an admin confirms or declines the code; poll no faster than the interval the start returned. An approved login returns its API key in this response only and ends; a declined login ends too. A login that is unknown, expired or already ended answers 404.
+         */
+        post: operations["pollCLILogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/profile/password": {
         parameters: {
             query?: never;
@@ -2148,6 +2190,66 @@ export interface paths {
         get: operations["getCurrentAPIKey"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/cli-logins/{userCode}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a pending command-line login
+         * @description Returns the pending login a user code belongs to, so the console can show which tool is asking before anybody confirms it. Answers 404 once the login was confirmed, declined or has expired. Only admins may call this endpoint.
+         */
+        get: operations["getCLILogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/cli-logins/{userCode}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a command-line login
+         * @description Grants the tool that started the login an editor API key for the chosen project; the key is minted when the tool next polls. The code is single-use. The caller needs the same permission as creating an API key in the project.
+         */
+        post: operations["approveCLILogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/cli-logins/{userCode}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline a command-line login
+         * @description Ends the login without granting anything; the tool learns it was declined on its next poll. The code is single-use.
+         */
+        post: operations["declineCLILogin"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4901,6 +5003,60 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        CLILoginStartRequest: {
+            /**
+             * @description Names the tool and machine asking, shown to the admin who confirms the code and used to name the API key.
+             * @example luno on jeroen-mbp
+             */
+            client_name: string;
+        };
+        CLILoginStart: {
+            /** @description Secret the tool polls with. Never shown to a person. */
+            device_token: string;
+            /**
+             * @description Short code for the person to compare with what the console shows.
+             * @example BDFG-HJKL
+             */
+            user_code: string;
+            /**
+             * Format: uri
+             * @description Console page that confirms this code, with the code filled in.
+             */
+            verification_url: string;
+            /** @description Seconds until the login lapses. */
+            expires_in: number;
+            /** @description Seconds to wait between polls. */
+            interval: number;
+        };
+        CLILoginPollRequest: {
+            device_token: string;
+        };
+        CLILoginPoll: {
+            /** @enum {string} */
+            status: "pending" | "approved" | "declined";
+            key?: components["schemas"]["CLILoginKey"];
+        };
+        /** @description The API key an approved login grants. Returned once. */
+        CLILoginKey: {
+            /** @description The API key, used as a Bearer token. */
+            secret: string;
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            /** Format: uuid */
+            organization_id: string;
+            role: components["schemas"]["ProjectRole"];
+        };
+        CLILogin: {
+            user_code: string;
+            client_name: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        CLILoginApproval: {
+            /** Format: uuid */
+            project_id: string;
+        };
         /** @description The API key that authenticated the request. */
         CurrentAPIKey: {
             /** Format: uuid */
@@ -5823,6 +5979,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description The user code the tool showed, e.g. BDFG-HJKL. Case and the dash are not significant. */
+        CLILoginUserCode: string;
         /** @description Maximum number of items to return */
         Limit: number;
         /** @description Number of items to skip */
@@ -6037,6 +6195,56 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startCLILogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CLILoginStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Login started */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CLILoginStart"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    pollCLILogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CLILoginPollRequest"];
+            };
+        };
+        responses: {
+            /** @description Where the login stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CLILoginPoll"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -9830,6 +10038,78 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CurrentAPIKey"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCLILogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The user code the tool showed, e.g. BDFG-HJKL. Case and the dash are not significant. */
+                userCode: components["parameters"]["CLILoginUserCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pending login */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CLILogin"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    approveCLILogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The user code the tool showed, e.g. BDFG-HJKL. Case and the dash are not significant. */
+                userCode: components["parameters"]["CLILoginUserCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CLILoginApproval"];
+            };
+        };
+        responses: {
+            /** @description Login approved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    declineCLILogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The user code the tool showed, e.g. BDFG-HJKL. Case and the dash are not significant. */
+                userCode: components["parameters"]["CLILoginUserCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Login declined */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
