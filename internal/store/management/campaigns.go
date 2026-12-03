@@ -26,6 +26,10 @@ type CampaignVariable struct {
 
 type CampaignVariables []CampaignVariable
 
+// CampaignMessages holds a campaign's localized strings by locale key and
+// then by message key: {"en": {"subject": "Welcome"}, "nl": {"subject": "Welkom"}}.
+type CampaignMessages map[string]map[string]string
+
 type Campaign struct {
 	ID             uuid.UUID                      `db:"id"`
 	ProjectID      uuid.UUID                      `db:"project_id"`
@@ -35,6 +39,7 @@ type Campaign struct {
 	Transactional  bool                           `db:"transactional"`
 	Delivery       store.JSONB[Delivery]          `db:"delivery"`
 	Variables      store.JSONB[CampaignVariables] `db:"variables"`
+	Messages       store.JSONB[CampaignMessages]  `db:"messages"`
 	Templates      Templates                      `db:"-"`
 	CreatedAt      time.Time                      `db:"created_at"`
 	UpdatedAt      time.Time                      `db:"updated_at"`
@@ -50,6 +55,11 @@ func (campaign Campaign) OAPI() oapi.Campaign {
 		}
 	}
 
+	messages := oapi.CampaignMessages(campaign.Messages.Data)
+	if messages == nil {
+		messages = oapi.CampaignMessages{}
+	}
+
 	archived := campaign.DeletedAt != nil
 	result := oapi.Campaign{
 		Id:             campaign.ID,
@@ -60,6 +70,7 @@ func (campaign Campaign) OAPI() oapi.Campaign {
 		Transactional:  campaign.Transactional,
 		Delivery:       campaign.Delivery.Data.OAPI(),
 		Variables:      &variables,
+		Messages:       &messages,
 		Templates:      campaign.Templates.OAPI(),
 		CreatedAt:      campaign.CreatedAt,
 		UpdatedAt:      campaign.UpdatedAt,
@@ -114,7 +125,7 @@ func (s *CampaignsStore) CreateCampaign(ctx context.Context, campaign Campaign) 
 
 func (s *CampaignsStore) ListCampaigns(ctx context.Context, project uuid.UUID, pagination store.Pagination, search string, archivedOnly bool) (Campaigns, int, error) {
 	query := `
-	SELECT id, project_id, COALESCE(name, '') AS name, channel, subscription_id, transactional, delivery, variables, created_at, updated_at, deleted_at,
+	SELECT id, project_id, COALESCE(name, '') AS name, channel, subscription_id, transactional, delivery, variables, messages, created_at, updated_at, deleted_at,
 		COUNT(*) OVER () AS total_count
 	FROM campaigns
 	WHERE project_id = $1
@@ -147,7 +158,7 @@ func (s *CampaignsStore) ListCampaigns(ctx context.Context, project uuid.UUID, p
 
 func (s *CampaignsStore) GetCampaign(ctx context.Context, projectID, campaignID uuid.UUID) (*Campaign, error) {
 	query := `
-	SELECT id, project_id, COALESCE(name, '') AS name, channel, subscription_id, transactional, delivery, variables, created_at, updated_at, deleted_at
+	SELECT id, project_id, COALESCE(name, '') AS name, channel, subscription_id, transactional, delivery, variables, messages, created_at, updated_at, deleted_at
 	FROM campaigns
 	WHERE project_id = $1
 	AND id = $2
@@ -172,6 +183,7 @@ type CampaignUpdate struct {
 	SubscriptionID *uuid.UUID
 	Transactional  *bool
 	Variables      *store.JSONB[CampaignVariables]
+	Messages       *store.JSONB[CampaignMessages]
 }
 
 func (s *CampaignsStore) UpdateCampaign(ctx context.Context, projectID, campaignID uuid.UUID, update CampaignUpdate) error {
@@ -184,7 +196,8 @@ func (s *CampaignsStore) UpdateCampaign(ctx context.Context, projectID, campaign
 		subscription_id = CASE
 			WHEN COALESCE($3, transactional) THEN NULL
 			ELSE COALESCE($4, subscription_id)
-		END
+		END,
+		messages = COALESCE($7, messages)
 	WHERE project_id = $5
 	AND id = $6
 	AND deleted_at IS NULL`
@@ -198,7 +211,20 @@ func (s *CampaignsStore) UpdateCampaign(ctx context.Context, projectID, campaign
 		variablesVal = v
 	}
 
-	_, err := s.db.ExecContext(ctx, query, update.Name, variablesVal, update.Transactional, update.SubscriptionID, projectID, campaignID)
+	var messagesVal any
+	if update.Messages != nil {
+		messages := *update.Messages
+		if messages.Data == nil {
+			messages.Data = CampaignMessages{}
+		}
+		v, err := messages.Value()
+		if err != nil {
+			return err
+		}
+		messagesVal = v
+	}
+
+	_, err := s.db.ExecContext(ctx, query, update.Name, variablesVal, update.Transactional, update.SubscriptionID, projectID, campaignID, messagesVal)
 	return err
 }
 

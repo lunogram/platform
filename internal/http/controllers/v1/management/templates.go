@@ -391,6 +391,13 @@ func (srv *TemplatesController) SendTest(w http.ResponseWriter, r *http.Request,
 		props = *body.Props
 	}
 
+	props, data, err := srv.localizeTestProps(ctx, projectID, campaign, template, props)
+	if err != nil {
+		logger.Error("failed to resolve campaign messages", zap.Error(err))
+		oapi.WriteProblem(w, err)
+		return
+	}
+
 	templateData := template.Data
 
 	if campaign.Channel == string(modules.ChannelEmail) {
@@ -402,7 +409,7 @@ func (srv *TemplatesController) SendTest(w http.ResponseWriter, r *http.Request,
 		}
 	}
 
-	templateData, err = render.RenderJSON(templateData, props)
+	templateData, err = render.RenderJSON(templateData, data)
 	if err != nil {
 		logger.Error("failed to render template data", zap.Error(err))
 		oapi.WriteProblem(w, problem.ErrInternal(problem.Describe("failed to render template data")))
@@ -659,4 +666,46 @@ func (srv *TemplatesController) SendTest(w http.ResponseWriter, r *http.Request,
 		zap.String("status", sendResp.Status),
 	)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// localizeTestProps gives a test send the locale and messages a real send
+// gets, returning the props for the React Email renderer and the Liquid
+// data. The wanted locale is props.locale, else props.user.locale, else the
+// template's locale. Props that already carry messages (nested or with
+// dotted keys) keep them; otherwise they are resolved from the campaign.
+func (srv *TemplatesController) localizeTestProps(ctx context.Context, projectID uuid.UUID, campaign *management.Campaign, template *management.Template, props map[string]any) (map[string]any, map[string]any, error) {
+	wanted, _ := props["locale"].(string)
+	if wanted == "" {
+		if user, ok := props["user"].(map[string]any); ok {
+			wanted, _ = user["locale"].(string)
+		}
+	}
+	if wanted == "" {
+		wanted = template.Locale
+	}
+
+	project, err := srv.store.GetProject(ctx, projectID, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	locales, err := srv.store.ListLocaleKeys(ctx, projectID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	chain := render.LocaleChain(wanted, project.Locale)
+
+	var messages map[string]string
+	if given, ok := props["messages"].(map[string]any); ok {
+		messages, err = render.FlattenGroup(given)
+		if err != nil {
+			return nil, nil, problem.ErrBadRequest(problem.Describe("props.messages: " + err.Error()))
+		}
+	} else {
+		messages = render.ResolveMessages(campaign.Messages.Data, chain)
+	}
+
+	props, data := render.Localize(props, render.ResolveLocale(chain, locales), messages)
+	return props, data, nil
 }

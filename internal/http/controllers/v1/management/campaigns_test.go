@@ -326,6 +326,9 @@ func TestUpdateCampaign(t *testing.T) {
 	_, err = templates.CreateTemplate(ctx, projectID, campaignID, "email", "en", nil)
 	require.NoError(t, err)
 
+	_, err = management.NewLocalesStore(mgmt).CreateLocale(ctx, management.Locale{ProjectID: projectID, Key: "nl", Label: "Dutch"})
+	require.NoError(t, err)
+
 	actor := rbac.NewActor(rbac.ActorAdmin, uuid.New().String(),
 		rbac.WithOrganizationID(uuid.New()),
 		rbac.WithProjectID(projectID),
@@ -369,6 +372,96 @@ func TestUpdateCampaign(t *testing.T) {
 			id: campaignID,
 			body: oapi.UpdateCampaignJSONRequestBody{
 				SubscriptionId: &pushSubscriptionID,
+			},
+			code: 400,
+		},
+		"saves messages": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{
+					"en": {"footer": map[string]any{"line": "Bye", "note.small": "Small"}, "subject": "Hi"},
+					"nl": {"footer.line": "Doei"},
+				},
+			},
+			code: 200,
+			assert: func(t *testing.T) {
+				t.Helper()
+
+				updated, err := campaignsStore.GetCampaign(ctx, projectID, campaignID)
+				require.NoError(t, err)
+				require.Equal(t, management.CampaignMessages{
+					"en": {"footer.line": "Bye", "footer.note.small": "Small", "subject": "Hi"},
+					"nl": {"footer.line": "Doei"},
+				}, updated.Messages.Data)
+			},
+		},
+		"drops empty message locales and groups": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"subject": "Hi", "event": map[string]any{}}, "nl": {}},
+			},
+			code: 200,
+			assert: func(t *testing.T) {
+				t.Helper()
+
+				updated, err := campaignsStore.GetCampaign(ctx, projectID, campaignID)
+				require.NoError(t, err)
+				require.Equal(t, management.CampaignMessages{"en": {"subject": "Hi"}}, updated.Messages.Data)
+			},
+		},
+		"rejects invalid message key": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"footer": map[string]any{"Line": "Bye"}}},
+			},
+			code: 400,
+		},
+		"rejects empty message key": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"": map[string]any{"subject": "Hello"}}},
+			},
+			code: 400,
+		},
+		"rejects non-string message": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"count": 3}},
+			},
+			code: 400,
+		},
+		"rejects message defined twice": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"event.cta": "A", "event": map[string]any{"cta": "B"}}},
+			},
+			code: 400,
+		},
+		"rejects message that is a string and a group": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"event": "x", "event.cta": "Open"}},
+			},
+			code: 400,
+		},
+		"rejects case-equivalent message locales": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"subject": "Hi"}, "EN": {"cta": "Open"}},
+			},
+			code: 400,
+		},
+		"rejects message that is a string and a group across locales": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"en": {"event": "x"}, "nl": {"event": map[string]any{"cta": "y"}}},
+			},
+			code: 400,
+		},
+		"rejects unknown message locale": {
+			id: campaignID,
+			body: oapi.UpdateCampaignJSONRequestBody{
+				Messages: &oapi.CampaignMessagesInput{"fr": {"subject": "Hi"}},
 			},
 			code: 400,
 		},

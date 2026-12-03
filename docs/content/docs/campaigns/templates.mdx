@@ -9,7 +9,9 @@ Each campaign has templates for your project's locales. After creating a campaig
 
 ## Locales
 
-A locale defines the user's language and region, from broad (`es` for Spanish) to specific (`en-PH` for English from the Philippines). When sending, Lunogram matches the user's locale to the appropriate template, falling back to your default locale if no match exists.
+A locale defines the user's language and region, from broad (`es` for Spanish) to specific (`en-PH` for English from the Philippines). When sending, Lunogram matches the user's locale to the appropriate template: the exact locale, then its base language (`en-PH` to `en`), then your default locale.
+
+To translate a campaign without copying its template, keep one template and translate its strings as [messages](localization). A template per locale remains for a language that needs a different layout.
 
 ## Email Templates
 

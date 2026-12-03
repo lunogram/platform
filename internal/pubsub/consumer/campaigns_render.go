@@ -56,27 +56,32 @@ func userToMap(user *subjects.User) map[string]any {
 	return m
 }
 
-// selectTemplate picks the best template for a user based on locale.
-// Priority: user's locale → project's default locale → first template.
-func selectTemplate(templates management.Templates, user *subjects.User, project *management.Project) management.Template {
+// campaignLocaleChain returns the locales to render a campaign in for a
+// user: the user's locale, its base language, then the project's default
+// locale and its base language.
+func campaignLocaleChain(user *subjects.User, project *management.Project) []string {
+	var wanted, fallback string
+	if user != nil && user.Locale != nil {
+		wanted = *user.Locale
+	}
+	if project != nil {
+		fallback = project.Locale
+	}
+	return render.LocaleChain(wanted, fallback)
+}
+
+// selectTemplate picks the first template whose locale is in the locale
+// chain, in chain order. Without a match it falls back to the first template.
+func selectTemplate(templates management.Templates, chain []string) management.Template {
 	if len(templates) == 1 {
 		return templates[0]
 	}
 
-	byLocale := make(map[string]management.Template, len(templates))
-	for _, t := range templates {
-		byLocale[t.Locale] = t
-	}
-
-	if user != nil && user.Locale != nil {
-		if t, ok := byLocale[*user.Locale]; ok {
-			return t
-		}
-	}
-
-	if project != nil {
-		if t, ok := byLocale[project.Locale]; ok {
-			return t
+	for _, locale := range chain {
+		for _, t := range templates {
+			if strings.EqualFold(t.Locale, locale) {
+				return t
+			}
 		}
 	}
 
@@ -152,14 +157,26 @@ func renderCampaignInboxMessages(ctx context.Context, logger *zap.Logger, mgmt *
 		return nil, Permanentf("campaign %s has no templates", campaign.ID)
 	}
 
-	template := selectTemplate(campaign.Templates, user, project)
+	chain := campaignLocaleChain(user, project)
+	template := selectTemplate(campaign.Templates, chain)
 	channel := providers.Channel(campaign.Channel)
-	data := buildRenderData(publicURL, user, campaign, event.Variables)
+
+	locales, err := mgmt.ListLocaleKeys(ctx, campaign.ProjectID)
+	if err != nil {
+		return nil, fmt.Errorf("list project locales: %w", err)
+	}
+
+	// The React Email renderer receives the raw messages and builds t() from
+	// them; Liquid fields receive the messages with placeholders filled.
+	props, data := render.Localize(
+		buildRenderData(publicURL, user, campaign, event.Variables),
+		render.ResolveLocale(chain, locales),
+		render.ResolveMessages(campaign.Messages.Data, chain),
+	)
 
 	switch channel {
 	case providers.ChannelEmail:
-		var err error
-		template.Data, err = channels.ComposeEmailTemplateData(ctx, renderer, event.ProjectID, template.Data, data)
+		template.Data, err = channels.ComposeEmailTemplateData(ctx, renderer, event.ProjectID, template.Data, props)
 		if err != nil {
 			return nil, fmt.Errorf("compose email template data: %w", err)
 		}
@@ -169,7 +186,6 @@ func renderCampaignInboxMessages(ctx context.Context, logger *zap.Logger, mgmt *
 			return nil, Permanent(err)
 		}
 	case providers.ChannelSMS, providers.ChannelPush, providers.ChannelInbox:
-		var err error
 		template.Data, err = render.RenderJSON(template.Data, data)
 		if err != nil {
 			return nil, Permanent(err)

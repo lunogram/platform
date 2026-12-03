@@ -1,4 +1,4 @@
 {
   "title": "Campaigns",
-  "pages": ["create", "templates", "broadcasts"]
+  "pages": ["create", "templates", "localization", "broadcasts"]
 }
